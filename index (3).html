@@ -1,0 +1,2933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<!-- GOOGLE ADSENSE -->
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9292877059801824"
+     crossorigin="anonymous"></script>
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Xcoira — Online Information and Opportunities</title>
+<meta name="description" content="Make money with AI, places to buy and sell, useful platforms, news, airdrops, sports, game top-ups and airtime." />
+<style>
+  html, body { margin: 0; padding: 0; background: #EDE8DC; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { -webkit-font-smoothing: antialiased; }
+  button { font-family: inherit; transition: transform .12s ease, opacity .15s ease, background-color .15s ease; }
+  button:active { transform: scale(0.98); }
+  input { font-family: inherit; transition: border-color .15s ease, box-shadow .15s ease; }
+  input:focus { outline: none; border-color: #C9703D !important; box-shadow: 0 0 0 3px rgba(201,112,61,0.16); }
+  button:focus-visible { outline: 2px solid #C9703D; outline-offset: 2px; }
+  ::selection { background: rgba(201,112,61,0.25); }
+  ::placeholder { color: #9A9A91; }
+
+  /* ---- layout: full-bleed on phones, framed app + brand panel on desktop ---- */
+  .xc-stage { min-height: 100vh; display: flex; justify-content: center; }
+  .xc-brand { display: none; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+  .xc-app {
+    width: 100%; max-width: 420px; min-height: 100vh; background: #F6F2EA;
+    display: flex; flex-direction: column; color: #1C1C1A;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  @media (min-width: 900px) {
+    .xc-stage {
+      align-items: center; gap: 88px; padding: 24px;
+      background:
+        radial-gradient(60% 50% at 12% 18%, rgba(201,112,61,0.16), transparent 70%),
+        radial-gradient(50% 50% at 88% 90%, rgba(27,58,43,0.14), transparent 70%),
+        #EDE8DC;
+    }
+    .xc-brand { display: block; max-width: 400px; }
+    .xc-app {
+      height: min(860px, calc(100vh - 48px)); min-height: 0; border-radius: 30px; overflow: hidden;
+      border: 1px solid #E3DDCE; box-shadow: 0 40px 80px -30px rgba(17,39,28,0.45), 0 2px 6px rgba(17,39,28,0.08);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) { button, input { transition: none; } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.75.0/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel" data-presets="react">
+const { useState } = React;
+
+/**
+ * XCOIRA \u2014 game top-up & airtime vending app. FRONTEND ONLY.
+ * Structure: Home / Game / Bills / My, with login/register,
+ * game orders paid by bank transfer, and selling airtime for a bank payout.
+ *
+ * There is no server. Accounts and orders live in this browser's
+ * localStorage, so they are private to one device and anyone can edit
+ * them. Fine for building and showing the app; not safe for real money.
+ *
+ * EVERYTHING IS MANUAL, through Telegram:
+ *  - Game orders: customer pays your bank account (BANK_* below), you get
+ *    a Telegram alert, confirm the money, then top up the game.
+ *  - Airtime sales: customer sends airtime, fills in their bank details,
+ *    you get a Telegram alert, verify the airtime, then pay them by
+ *    bank transfer.
+ *
+ * ADDING A BACKEND LATER: every data read/write goes through the single
+ * `api` object in the "LOCAL BACKEND" section. Re-implement those
+ * functions on your server and nothing else needs to change.
+ *
+ * Testing helper: in the browser console use window.XcoiraDev, e.g.
+ * XcoiraDev.payAirtime(), XcoiraDev.markDelivered(), XcoiraDev.dump().
+ * (The old TopMeDev name still works. Storage keys keep their original
+ * "topme_" prefix on purpose so existing saved accounts are not lost.)
+ */
+
+// ---------- PAYMENT: YOUR BANK DETAILS ----------
+// Customers pay game orders by bank transfer to this account, using the
+// order reference as the transfer narration. You see the Telegram alert,
+// confirm the money in your bank app, then top up the game.
+const BANK_NAME = "ACCESS BANK ";
+const BANK_ACCOUNT_NUMBER = "1932341962";
+const BANK_ACCOUNT_NAME = "IFEANYI STANLEY CHINONSO";
+
+// Short, easy-to-type reference for an order (shown to the customer and
+// included in the Telegram alert so you can match the transfer).
+function orderRef(order) {
+  return String(order.id).slice(-6).toUpperCase();
+}
+
+// ---------- TELEGRAM ALERTS ----------
+// Alerts are sent by database triggers inside Supabase (see telegram.sql),
+// so the bot token never appears in this page. Nothing to do here.
+const NOTIFY_ENABLED = false;
+async function notifyTelegram() { return true; }
+
+// ---------- SUPABASE BACKEND ----------
+// The publishable key is SAFE to expose: access is limited by the Row Level
+// Security rules in schema.sql. Never put the database password or a
+// service_role / secret key in this file.
+const SUPABASE_URL = "https://toxygeunxvdhnkajcfjf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_SVE8cPwk_lxRaW3ysm-swg_hmAhBA0w";
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const STORAGE_OK = true; // session persistence is handled by supabase-js
+
+function fail(message) { return { error: { message } }; }
+// Supabase Auth needs an email, so the phone number maps to a private
+// login address. The customer's real email is kept in `profiles`.
+function authEmail(phone) { return "p" + phone + "@users.xcoira.app"; }
+function cleanErr(e) { return (e && e.message) ? e.message.replace(/^.*?exception:\s*/i, "") : "Something went wrong"; }
+
+const mapOrder = r => ({ id: r.id, kind: r.kind, productName: r.product_name, tierLabel: r.tier_label,
+  detail: r.detail, price: r.price, status: r.status, boughtAt: r.created_at });
+const mapSale = r => ({ id: r.id, network: r.network, phone: r.phone, amount: r.amount, payout: r.payout,
+  status: r.status, at: r.created_at, bankName: r.bank_name, accountNumber: r.account_number, accountName: r.account_name });
+
+const api = {
+  async register(phone, password, email) {
+    const { data, error } = await sb.auth.signUp({
+      email: authEmail(phone), password, options: { data: { phone, email } },
+    });
+    if (error) {
+      return fail(/already|registered/i.test(error.message)
+        ? "An account with this phone number already exists." : error.message);
+    }
+    if (!data.session) return fail("Sign-up worked but a session wasn't created. In Supabase: Authentication > Providers > Email > turn OFF \"Confirm email\".");
+    return { user: { id: data.user.id, email } };
+  },
+  async login(phone, password) {
+    const { data, error } = await sb.auth.signInWithPassword({ email: authEmail(phone), password });
+    if (error) return fail("Incorrect phone number or password.");
+    return { user: { id: data.user.id, email: data.user.user_metadata?.email || "" } };
+  },
+  async logout() { await sb.auth.signOut(); },
+
+  async fetchFullState(userId) {
+    const [p, o, a, n] = await Promise.all([
+      sb.from("profiles").select("*").eq("id", userId).maybeSingle(),
+      sb.from("orders").select("*").order("created_at", { ascending: true }),
+      sb.from("airtime_sales").select("*").order("created_at", { ascending: true }),
+      sb.from("notifications").select("*").order("created_at", { ascending: true }),
+    ]);
+    if (p.error || !p.data) return null;
+    const u = p.data;
+    return {
+      authed: true, isAdmin: !!u.is_admin, userId: u.id,
+      profile: { name: u.name || "", email: u.email || "", phone: u.phone || "" },
+      notifications: (n.data || []).map(x => ({ id: x.id, text: x.text, at: x.created_at, read: x.read })),
+      purchases: (o.data || []).map(mapOrder),
+      airtimeSales: (a.data || []).map(mapSale),
+    };
+  },
+
+  async applyPurchase(userId, kind, productName, tierLabel, detail, price, packageId) {
+    const { data, error } = await sb.rpc("place_order", { p_package_id: packageId, p_detail: detail });
+    if (error) return fail(cleanErr(error));
+    return { order: mapOrder(data) };
+  },
+  async markPaymentSent(userId, orderId) {
+    const { data, error } = await sb.rpc("mark_payment_sent", { p_order_id: orderId });
+    if (error) return fail(cleanErr(error));
+    return { order: mapOrder(data) };
+  },
+  async submitAirtimeSale(userId, network, phone, amount, bank) {
+    const { data, error } = await sb.rpc("submit_airtime_sale", {
+      p_network: network, p_phone: phone, p_amount: amount,
+      p_bank_name: bank.bankName, p_account_number: bank.accountNumber, p_account_name: bank.accountName,
+    });
+    if (error) return fail(cleanErr(error));
+    return { sale: mapSale(data) };
+  },
+  async updateProfile(userId, name, email) {
+    const { error } = await sb.rpc("update_profile", { p_name: name, p_email: email });
+    return error ? fail(cleanErr(error)) : {};
+  },
+  async markAllRead(userId) { await sb.rpc("mark_all_read"); },
+};
+
+// ---------- design tokens ----------
+const C = {
+  forest: "#1B3A2B",
+  forestDeep: "#11271C",
+  clay: "#C9703D",
+  clayLight: "#E8A573",
+  cream: "#F6F2EA",
+  paper: "#FFFFFF",
+  ink: "#1C1C1A",
+  inkSoft: "#6B6B63",
+  line: "#E3DDCE",
+  gold: "#D9A441",
+};
+
+// ---------- GAME TOP-UP CATALOG ----------
+// Fixed-price digital top-ups only — no market drift, no holding
+// period, no resale. Pick a package, pay by bank transfer, and it's
+// delivered to the game account entered on the order screen. Add,
+// remove, or reprice games/packages here.
+// `images` powers the sliding banner at the top of each game's page
+// (see GameDetail / ImageSlide) — drop in real artwork with those
+// filenames and it fades through automatically; missing files are
+// skipped and the plain color badge is the fallback.
+const GAME_CATALOG = [
+  {
+    id: "freefire",
+    name: "Free Fire",
+    tag: "FF",
+    color: C.clay,
+    idLabel: "Player ID",
+    needsZone: false,
+    images: ["freefire1.jpg", "freefire2.jpg", "freefire3.jpg"],
+    packages: [
+      { id: "ff-100", label: "100 Diamonds", price: 1500 },
+      { id: "ff-310", label: "310 Diamonds", price: 2000 },
+      { id: "ff-520", label: "520 Diamonds", price: 4820 },
+      { id: "ff-1060", label: "1,060 Diamonds", price: 12680 },
+      { id: "ff-2180", label: "2,180 Diamonds", price: 25510 },
+      { id: "ff-5600", label: "5,600 Diamonds", price: 64060 },
+      { id: "ff-weekly", label: "Weekly Membership", price: 1500 },
+      { id: "ff-monthly", label: "Monthly Membership", price: 7000 },
+    ],
+  },
+  {
+    id: "codm",
+    name: "Call of Duty Mobile",
+    tag: "COD",
+    color: C.forest,
+    idLabel: "Player ID",
+    needsZone: false,
+    images: ["codm1.jpg", "codm2.jpg", "codm3.jpg"],
+    packages: [
+      { id: "cod-80", label: "80 CP", price: 1700 },
+      { id: "cod-420", label: "420 CP", price: 7250 },
+      { id: "cod-800", label: "800 CP", price: 13810 },
+      { id: "cod-2000", label: "2,000 CP", price: 34000 },
+      { id: "cod-4000", label: "4,000 CP", price: 66300 },
+      { id: "cod-battlepass", label: "Battle Pass", price: 9000 },
+    ],
+  },
+];
+
+// ---------- AIRTIME ----------
+// collectionNumber is where a user sends airtime to sell it — replace
+// these with your real receiving lines per network before going live.
+const AIRTIME_NETWORKS = [
+  { id: "mtn", name: "MTN", color: "#C9703D", collectionNumber: "07064631549" },
+  { id: "airtel", name: "Airtel", color: "#B8392A", collectionNumber: "09020476228" },
+];
+const AIRTIME_MIN = 50;
+// Payout rate for sold airtime — e.g. 0.85 means ₦1,000 of airtime
+// sold pays out ₦850. Change the rate here, nowhere else.
+const AIRTIME_SELL_RATE = 0.85;
+
+function fmt(n) {
+  return "\u20A6" + n.toLocaleString("en-NG");
+}
+
+// ---------- app state ----------
+// Reads the signed-in user's data through the api layer above.
+async function fetchFullState(userId) {
+  return await api.fetchFullState(userId);
+}
+
+function defaultState() {
+  return {
+    authed: false,
+    isAdmin: false,
+    userId: null,
+    profile: { name: "", email: "", phone: "" }, // editable from the Personal screen
+    notifications: [], // auto-generated app events, shown on the Messages screen
+    purchases: [],      // completed orders: game top-ups
+    airtimeSales: [],     // sell-airtime requests: { id, network, phone, amount, payout, status, at }
+  };
+}
+
+function hydrate(saved) {
+  const base = defaultState();
+  if (!saved) return base;
+  return { ...base, ...saved };
+}
+
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+// Short, stable display ID shown on the My page — derived from the
+// user's phone number so it doesn't need a server-issued account id.
+function accountDisplayId(phone) {
+  const digits = (phone || "").replace(/\D/g, "");
+  return digits ? digits.slice(-8) : "\u2014";
+}
+
+function nowISO() {
+  return new Date().toISOString();
+}
+
+function fmtDateLong(d) {
+  return d.toLocaleDateString("en-NG", { day: "numeric", month: "long", year: "numeric" });
+}
+
+// Simple colored badge with the game's short tag — stands in for a
+// real game icon/logo. Drop real artwork in later by swapping this for
+// an <img>.
+function GameBadge({ game, size = 46 }) {
+  return (
+    <span style={{
+      width: size, height: size, minWidth: size, borderRadius: size * 0.28,
+      background: game.color || C.forest, color: C.cream, display: "flex",
+      alignItems: "center", justifyContent: "center", fontWeight: 700,
+      fontSize: size * 0.3, fontFamily: "Georgia, serif", flexShrink: 0,
+    }}>{game.tag}</span>
+  );
+}
+
+// ---------- icon system ----------
+// Single-weight line icons, drawn to a 24x24 grid, stroke-based so they
+// recolor cleanly via `stroke` and stay crisp at any size.
+function Icon({ name, size = 20, color = "currentColor", strokeWidth = 1.6 }) {
+  const common = {
+    width: size, height: size, viewBox: "0 0 24 24", fill: "none",
+    stroke: color, strokeWidth, strokeLinecap: "round", strokeLinejoin: "round",
+  };
+  switch (name) {
+    case "home":
+      return (
+        <svg {...common}>
+          <path d="M4 11.5 12 4l8 7.5" />
+          <path d="M6 10v9.5a.5.5 0 0 0 .5.5H10v-5.5a2 2 0 0 1 4 0V20h3.5a.5.5 0 0 0 .5-.5V10" />
+        </svg>
+      );
+    case "clock":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.25" />
+          <path d="M12 7.5V12l3.3 1.9" />
+        </svg>
+      );
+    case "grid":
+      return (
+        <svg {...common}>
+          <rect x="3.75" y="3.75" width="7" height="7" rx="1.2" />
+          <rect x="13.25" y="3.75" width="7" height="7" rx="1.2" />
+          <rect x="3.75" y="13.25" width="7" height="7" rx="1.2" />
+          <rect x="13.25" y="13.25" width="7" height="7" rx="1.2" />
+        </svg>
+      );
+    case "share":
+      return (
+        <svg {...common}>
+          <circle cx="18" cy="5.5" r="2.25" />
+          <circle cx="6" cy="12" r="2.25" />
+          <circle cx="18" cy="18.5" r="2.25" />
+          <path d="M8.1 10.8 15.9 6.7M8.1 13.2l7.8 4.1" />
+        </svg>
+      );
+    case "user":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="8.25" r="3.5" />
+          <path d="M4.75 19.5a7.25 7.25 0 0 1 14.5 0" />
+        </svg>
+      );
+    case "back":
+      return (
+        <svg {...common}>
+          <path d="M15 5 8 12l7 7" />
+        </svg>
+      );
+    case "bell":
+      return (
+        <svg {...common}>
+          <path d="M6 10.5a6 6 0 1 1 12 0v3.2l1.6 2.8H4.4L6 13.7Z" />
+          <path d="M9.7 19.5a2.3 2.3 0 0 0 4.6 0" />
+        </svg>
+      );
+    case "card":
+      return (
+        <svg {...common}>
+          <rect x="3.25" y="6" width="17.5" height="12.5" rx="1.6" />
+          <path d="M3.25 10h17.5" />
+        </svg>
+      );
+    case "doc":
+      return (
+        <svg {...common}>
+          <path d="M7 3.75h7.2L18 7.6v12.65a.7.7 0 0 1-.7.7H7a.7.7 0 0 1-.7-.7V4.45a.7.7 0 0 1 .7-.7Z" />
+          <path d="M9 11h6M9 14.5h6M9 18h4" />
+        </svg>
+      );
+    case "history":
+      return (
+        <svg {...common}>
+          <path d="M4.5 9.5A7.5 7.5 0 1 1 5.2 15" />
+          <path d="M4.5 4.75V9.5H9.25" />
+          <path d="M12 8v4.2l3 1.8" />
+        </svg>
+      );
+    case "arrowDown":
+      return (
+        <svg {...common}>
+          <path d="M12 4.5v13.5M6.5 13l5.5 5.5L17.5 13" />
+        </svg>
+      );
+    case "arrowUp":
+      return (
+        <svg {...common}>
+          <path d="M12 19.5V6M6.5 11l5.5-5.5L17.5 11" />
+        </svg>
+      );
+    case "team":
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="8" r="2.9" />
+          <path d="M3.25 18.5a5.85 5.85 0 0 1 11.5 0" />
+          <circle cx="17" cy="9" r="2.2" />
+          <path d="M15.6 13.1a4.6 4.6 0 0 1 5.15 4.55" />
+        </svg>
+      );
+    case "info":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.25" />
+          <path d="M12 11v5.2M12 8v.01" />
+        </svg>
+      );
+    case "power":
+      return (
+        <svg {...common}>
+          <path d="M12 4.5v7" />
+          <path d="M7.2 7.2a7.25 7.25 0 1 0 9.6 0" />
+        </svg>
+      );
+    case "mail":
+      return (
+        <svg {...common}>
+          <rect x="3.25" y="5.5" width="17.5" height="13" rx="1.6" />
+          <path d="M4 7l8 6.2L20 7" />
+        </svg>
+      );
+    case "refresh":
+      return (
+        <svg {...common}>
+          <path d="M19 9.5A7.25 7.25 0 0 0 6.4 6.4L4.5 8.3" />
+          <path d="M5 14.5A7.25 7.25 0 0 0 17.6 17.6l1.9-1.9" />
+          <path d="M4.5 4.75V8.3H8" />
+          <path d="M19.5 19.25V15.7H16" />
+        </svg>
+      );
+    case "star":
+      return (
+        <svg {...common}>
+          <path d="M12 4.25l2.35 4.85 5.3.65-3.85 3.7.95 5.3L12 16.1l-4.75 2.65.95-5.3-3.85-3.7 5.3-.65Z" />
+        </svg>
+      );
+    case "check":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.25" />
+          <path d="M8.3 12.3l2.5 2.5 5-5.4" />
+        </svg>
+      );
+    case "phone":
+      return (
+        <svg {...common}>
+          <rect x="6.5" y="3" width="11" height="18" rx="2" />
+          <path d="M10 18h4" />
+        </svg>
+      );
+    case "leaf":
+      return (
+        <svg {...common}>
+          <path d="M5 19c0-7.5 5-13.25 14-13.25C19 14.75 13 19 5.5 19Z" />
+          <path d="M6.5 17.5C9 14 12 11.5 16.5 9.75" />
+        </svg>
+      );
+    case "chevron":
+      return (
+        <svg {...common}>
+          <path d="M9 5.5 16 12l-7 6.5" />
+        </svg>
+      );
+    case "lock":
+      return (
+        <svg {...common}>
+          <rect x="5.5" y="10.5" width="13" height="9.5" rx="1.6" />
+          <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
+        </svg>
+      );
+    case "tag":
+      return (
+        <svg {...common}>
+          <path d="M11.2 4.5h4.3a1.6 1.6 0 0 1 1.6 1.6v4.3a1.6 1.6 0 0 1-.47 1.13l-7.46 7.46a1.6 1.6 0 0 1-2.26 0l-3.6-3.6a1.6 1.6 0 0 1 0-2.26l7.46-7.46A1.6 1.6 0 0 1 11.2 4.5Z" />
+          <circle cx="14" cy="8" r="1.15" />
+        </svg>
+      );
+    case "settings":
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M12 3v2.2M12 18.8V21M4.93 4.93l1.55 1.55M17.52 17.52l1.55 1.55M3 12h2.2M18.8 12H21M4.93 19.07l1.55-1.55M17.52 6.48l1.55-1.55" />
+        </svg>
+      );
+    case "spark":
+      return (<svg {...common}><path d="M12 3.5l1.8 6.2 6.2 1.8-6.2 1.8-1.8 6.2-1.8-6.2L4 11.5l6.2-1.8Z" /><path d="M18.5 16.5v4M16.5 18.5h4" /></svg>);
+    case "gift":
+      return (<svg {...common}><rect x="4" y="10" width="16" height="10" rx="1.4" /><path d="M3.25 7h17.5v3H3.25ZM12 7v13M12 7C9 7 7.5 6 7.5 4.8S9 3.2 10 4s2 3 2 3Zm0 0c3 0 4.5-1 4.5-2.2S15 3.2 14 4s-2 3-2 3Z" /></svg>);
+    case "ball":
+      return (<svg {...common}><circle cx="12" cy="12" r="8.25" /><path d="M12 8.2l3.6 2.6-1.4 4.2H9.8l-1.4-4.2ZM12 8.2V3.75M15.6 10.8l4.2-1.4M14.2 15l2.6 3.6M9.8 15l-2.6 3.6M8.4 10.8 4.2 9.4" /></svg>);
+    default:
+      return null;
+  }
+}
+
+function IconBadge({ name, size = 42, iconSize = 19, bg, fg }) {
+  return (
+    <span style={{
+      width: size, height: size, borderRadius: size * 0.32, background: bg || C.cream,
+      border: `1px solid ${C.line}`, display: "flex", alignItems: "center",
+      justifyContent: "center", color: fg || C.forest, flexShrink: 0,
+    }}>
+      <Icon name={name} size={iconSize} />
+    </span>
+  );
+}
+
+// ---------- shared chrome ----------
+function StatusGlyph() {
+  return (
+    <div style={{
+      display: "flex", justifyContent: "space-between", alignItems: "center",
+      padding: "10px 18px 6px", fontSize: 12, color: C.ink, fontWeight: 600,
+    }}>
+      <span>9:41</span>
+      <span style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <span style={{ width: 14, height: 10, border: `1.5px solid ${C.ink}`, borderRadius: 2 }} />
+      </span>
+    </div>
+  );
+}
+
+function TopBar({ title, onBack }) {
+  return (
+    <div style={{
+      background: `linear-gradient(90deg, ${C.forestDeep}, ${C.forest})`,
+      color: C.cream, padding: "16px 18px", display: "flex", alignItems: "center",
+      gap: 12, position: "sticky", top: 0, zIndex: 5,
+    }}>
+      {onBack && (
+        <button onClick={onBack} aria-label="Back" style={{
+          background: "transparent", border: "none", color: C.cream,
+          cursor: "pointer", padding: 0, lineHeight: 1, display: "flex",
+        }}><Icon name="back" size={20} color={C.cream} /></button>
+      )}
+      <span style={{ fontFamily: "Georgia, serif", fontSize: 19, letterSpacing: 0.3 }}>{title}</span>
+    </div>
+  );
+}
+
+function BottomNav({ active, onChange }) {
+  const items = [
+    { key: "home", label: "Home", icon: "home" },
+    { key: "game", label: "Game", icon: "grid" },
+    { key: "bills", label: "Bills", icon: "phone" },
+    { key: "my", label: "My", icon: "user" },
+  ];
+  return (
+    <div style={{
+      display: "flex", borderTop: `1px solid ${C.line}`, background: C.paper,
+      position: "sticky", bottom: 0,
+    }}>
+      {items.map(it => {
+        const isActive = active === it.key;
+        return (
+          <button key={it.key} onClick={() => onChange(it.key)} style={{
+            flex: 1, background: "none", border: "none", padding: "9px 0 11px", position: "relative",
+            display: "flex", flexDirection: "column", alignItems: "center", gap: 3,
+            cursor: "pointer", color: isActive ? C.forest : C.inkSoft,
+          }}>
+            {isActive && <span style={{ position: "absolute", top: 0, left: "30%", right: "30%", height: 3, borderRadius: "0 0 3px 3px", background: C.clay }} />}
+            <Icon name={it.icon} size={21} color={isActive ? C.forest : C.inkSoft} strokeWidth={isActive ? 1.9 : 1.5} />
+            <span style={{ fontSize: 11, fontWeight: isActive ? 700 : 500 }}>{it.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------- HOME ----------
+function HeroArt({ kind }) {
+  if (kind === "diamond") {
+    return (
+      <svg viewBox="0 0 120 120" width="120" height="120" style={{ filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.35))" }}>
+        <polygon points="60,8 100,40 60,112 20,40" fill="#7FE0FF" />
+        <polygon points="60,8 100,40 60,40" fill="#C6F3FF" />
+        <polygon points="60,8 20,40 60,40" fill="#A5ECFF" />
+        <polygon points="20,40 60,40 60,112" fill="#3FB6E6" />
+        <polygon points="100,40 60,40 60,112" fill="#2A97CC" />
+        <polygon points="60,8 72,22 48,22" fill="#FFFFFF" opacity="0.7" />
+      </svg>
+    );
+  }
+  if (kind === "crosshair") {
+    return (
+      <svg viewBox="0 0 120 120" width="120" height="120" style={{ filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.4))" }}>
+        <circle cx="60" cy="60" r="44" fill="none" stroke="#E8D77A" strokeWidth="5" />
+        <circle cx="60" cy="60" r="22" fill="none" stroke="#E8D77A" strokeWidth="3" opacity="0.8" />
+        <circle cx="60" cy="60" r="4" fill="#E8D77A" />
+        <path d="M60 4v26M60 90v26M4 60h26M90 60h26" stroke="#E8D77A" strokeWidth="5" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 120 120" width="120" height="120" style={{ filter: "drop-shadow(0 6px 14px rgba(0,0,0,0.35))" }}>
+      <rect x="34" y="10" width="52" height="100" rx="10" fill="#F6F2EA" />
+      <rect x="40" y="22" width="40" height="70" rx="4" fill="#1B3A2B" />
+      <circle cx="60" cy="101" r="4" fill="#C9C3B3" />
+      <text x="60" y="64" textAnchor="middle" fontSize="22" fontWeight="700" fill="#D9A441" fontFamily="Georgia, serif">&#8358;</text>
+      <path d="M92 36c8 6 8 18 0 24M100 28c14 12 14 32 0 44" stroke="#8BE0A8" strokeWidth="4" fill="none" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function Hero({ onOpenGame, onNav }) {
+  const [idx, setIdx] = useState(0);
+  const ff = GAME_CATALOG.find(g => g.id === "freefire");
+  const cod = GAME_CATALOG.find(g => g.id === "codm");
+  const from = g => g ? fmt(g.packages.reduce((m, p) => Math.min(m, p.price), Infinity)) : "";
+  const slides = [
+    { key: "ff", kicker: "FREE FIRE", title: "Diamonds, delivered fast", sub: "From " + from(ff) + " \u00b7 pay by bank transfer",
+      bg: "linear-gradient(135deg, #6E1A0B 0%, #C9441D 50%, #F2A03C 100%)", art: "diamond", cta: "Order now",
+      go: () => ff && onOpenGame(ff) },
+    { key: "cod", kicker: "CALL OF DUTY MOBILE", title: "CP & Battle Pass", sub: "From " + from(cod) + " \u00b7 top-ups by hand, fast",
+      bg: "linear-gradient(135deg, #0B140E 0%, #243D2B 55%, #7E8F36 100%)", art: "crosshair", cta: "Order now",
+      go: () => cod && onOpenGame(cod) },
+    { key: "air", kicker: "SELL AIRTIME", title: "Turn spare airtime into cash", sub: Math.round(AIRTIME_SELL_RATE * 100) + "% paid straight to your bank",
+      bg: "linear-gradient(135deg, #11271C 0%, #1B3A2B 50%, #3B7A57 100%)", art: "phone", cta: "Sell now",
+      go: () => onNav("airtime") },
+    { key: "ai", kicker: "MAKE MONEY", title: "Online and offline", sub: "Explained in simple English",
+      bg: "linear-gradient(135deg, #1B1340 0%, #3D2C8D 55%, #7A5CC9 100%)", art: "phone", cta: "Explore",
+      go: () => onNav("sec:ai") },
+    { key: "drop", kicker: "AIRDROPS", title: "Airdrops & giveaways", sub: "Check before you claim",
+      bg: "linear-gradient(135deg, #2B1A05 0%, #8A5A12 55%, #D9A441 100%)", art: "diamond", cta: "See updates",
+      go: () => onNav("sec:airdrops") },
+  ];
+
+  React.useEffect(() => {
+    const t = setInterval(() => setIdx(i => (i + 1) % slides.length), 4500);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <div style={{ margin: 14, position: "relative", height: 178, borderRadius: 18, overflow: "hidden", boxShadow: "0 8px 20px rgba(17,39,28,0.22)" }}>
+      <style>{`
+        @keyframes topmeFloat { 0%,100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-9px) rotate(4deg); } }
+        @keyframes topmeShine { 0% { transform: translateX(-120%) skewX(-20deg); } 60%,100% { transform: translateX(260%) skewX(-20deg); } }
+        @media (prefers-reduced-motion: reduce) { .topme-anim { animation: none !important; } }
+      `}</style>
+      {slides.map((sl, n) => (
+        <div key={sl.key} onClick={sl.go} role="button" style={{
+          position: "absolute", inset: 0, background: sl.bg, cursor: "pointer",
+          opacity: idx === n ? 1 : 0, pointerEvents: idx === n ? "auto" : "none",
+          transition: "opacity 0.6s ease", display: "flex", alignItems: "center",
+        }}>
+          <div style={{ position: "absolute", right: -30, top: -40, width: 170, height: 170, borderRadius: "50%", background: "rgba(255,255,255,0.10)" }} />
+          <div style={{ position: "absolute", right: 60, bottom: -50, width: 110, height: 110, borderRadius: "50%", background: "rgba(255,255,255,0.07)" }} />
+          <div className="topme-anim" style={{
+            position: "absolute", top: 0, bottom: 0, width: 60, background: "rgba(255,255,255,0.14)",
+            animation: "topmeShine 5s ease-in-out infinite",
+          }} />
+          <div style={{ padding: "0 0 0 18px", maxWidth: "62%", position: "relative", zIndex: 1 }}>
+            <div style={{
+              display: "inline-block", fontSize: 10, fontWeight: 800, letterSpacing: 1.2, color: "#fff",
+              background: "rgba(0,0,0,0.28)", borderRadius: 20, padding: "4px 10px", marginBottom: 9,
+            }}>{sl.kicker}</div>
+            <div style={{ fontFamily: "Georgia, serif", fontSize: 22, lineHeight: 1.15, color: "#fff", textShadow: "0 2px 8px rgba(0,0,0,0.3)" }}>
+              {sl.title}
+            </div>
+            <div style={{ fontSize: 12, color: "rgba(255,255,255,0.88)", margin: "7px 0 12px" }}>{sl.sub}</div>
+            <span style={{
+              display: "inline-block", background: "#fff", color: C.forestDeep, fontSize: 12, fontWeight: 800,
+              padding: "7px 15px", borderRadius: 20,
+            }}>{sl.cta} &rsaquo;</span>
+          </div>
+          <div className="topme-anim" style={{ position: "absolute", right: 14, top: "50%", marginTop: -60, animation: "topmeFloat 4s ease-in-out infinite" }}>
+            <HeroArt kind={sl.art} />
+          </div>
+        </div>
+      ))}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 8, display: "flex", justifyContent: "center", gap: 6, zIndex: 2 }}>
+        {slides.map((sl, n) => (
+          <button key={sl.key} onClick={e => { e.stopPropagation(); setIdx(n); }} aria-label={"Slide " + (n + 1)} style={{
+            width: idx === n ? 18 : 6, height: 6, borderRadius: 3, border: "none", padding: 0, cursor: "pointer",
+            background: idx === n ? "#fff" : "rgba(255,255,255,0.5)", transition: "width 0.3s",
+          }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function QuickLinks({ onNav }) {
+  const links = [
+    { label: "Sell Airtime", icon: "phone", to: "airtime" },
+    { label: "Proof", icon: "check", to: "proof" },
+  ];
+  return (
+    <div style={{ display: "flex", gap: 10, padding: "2px 14px 6px" }}>
+      {links.map(l => (
+        <button key={l.label} onClick={() => onNav(l.to)} style={{
+          flex: 1, background: C.paper, border: `1px solid ${C.line}`, borderRadius: 14,
+          display: "flex", alignItems: "center", gap: 10, padding: "11px 12px", cursor: "pointer",
+          boxShadow: "0 1px 2px rgba(28,28,26,0.04)",
+        }}>
+          <IconBadge name={l.icon} size={36} iconSize={17} />
+          <span style={{ fontSize: 13, fontWeight: 600, color: C.ink }}>{l.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function GameCard({ game, onOpen }) {
+  const cheapest = game.packages.reduce((min, p) => Math.min(min, p.price), Infinity);
+  return (
+    <button onClick={() => onOpen(game)} style={{
+      width: "100%", textAlign: "left", background: C.paper, border: `1px solid ${C.line}`,
+      borderRadius: 14, cursor: "pointer", marginBottom: 14, padding: 0, overflow: "hidden",
+      display: "block", boxShadow: "0 1px 2px rgba(28,28,26,0.04), 0 10px 20px -16px rgba(17,39,28,0.35)",
+    }}>
+      <div style={{
+        height: 118, position: "relative", overflow: "hidden",
+        background: `linear-gradient(135deg, ${C.forestDeep}, ${game.color || C.forest})`,
+      }}>
+        <ImageSlide images={game.images || []} cover fallbackIcon="star" />
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px" }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 15, color: C.ink }}>{game.name}</div>
+          <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 3 }}>
+            {game.packages.length} packages &middot; from {fmt(cheapest)}
+          </div>
+        </div>
+        <Icon name="chevron" size={18} color={C.inkSoft} />
+      </div>
+    </button>
+  );
+}
+
+function Home({ onNav, onOpenGame }) {
+  return (
+    <div style={{ paddingBottom: 8 }}>
+      <Hero onOpenGame={onOpenGame} onNav={onNav} />
+      <QuickLinks onNav={onNav} />
+      <Opportunities onNav={onNav} />
+      <div style={{ padding: "0 14px" }}>
+        <div style={{ fontFamily: "Georgia, serif", fontSize: 15, color: C.ink, margin: "14px 2px 10px" }}>
+          Top up your game
+        </div>
+        {GAME_CATALOG.map(g => (
+          <GameCard key={g.id} game={g} onOpen={onOpenGame} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- GAME DETAIL (package picker) ----------
+function GameDetail({ game, onBack, onSelectPackage }) {
+  return (
+    <div>
+      <TopBar title={game.name} onBack={onBack} />
+      <div style={{
+        height: 150, position: "relative", overflow: "hidden",
+        background: `linear-gradient(135deg, ${C.forestDeep}, ${game.color || C.forest})`,
+      }}>
+        <ImageSlide images={game.images || []} cover fallbackIcon="star" />
+        <div style={{
+          position: "absolute", inset: 0, pointerEvents: "none",
+          background: "linear-gradient(180deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.15) 60%, rgba(0,0,0,0.45) 100%)",
+        }} />
+        <div style={{ position: "absolute", left: 16, bottom: 12, color: C.cream }}>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 19, textShadow: "0 1px 6px rgba(0,0,0,0.4)" }}>{game.name}</div>
+          <div style={{ fontSize: 11.5, opacity: 0.9, marginTop: 2 }}>Choose a top-up package</div>
+        </div>
+      </div>
+      <div style={{ padding: 16 }}>
+        {game.packages.map(p => (
+          <button key={p.id} onClick={() => onSelectPackage(p)} style={{
+            width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center",
+            background: C.paper, border: `1px solid ${C.line}`, borderRadius: 12,
+            padding: "14px 16px", marginBottom: 10, cursor: "pointer",
+          }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <IconBadge name="star" size={38} iconSize={17} />
+              <span style={{ fontFamily: "Georgia, serif", fontSize: 15, color: C.ink }}>{p.label}</span>
+            </span>
+            <span style={{ fontFamily: "Georgia, serif", fontSize: 16, color: C.forest, fontWeight: 700, whiteSpace: "nowrap" }}>
+              {fmt(p.price)}
+            </span>
+          </button>
+        ))}
+        <div style={{
+          marginTop: 8, fontSize: 11.5, color: C.inkSoft, background: C.cream,
+          border: `1px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", lineHeight: 1.5,
+        }}>
+          Top-ups are delivered to the {game.idLabel.toLowerCase()} you enter on the next screen, usually within minutes.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- GAME ORDER (enter account ID + pay) ----------
+function GameOrder({ game, pkg, onBack, onConfirm }) {
+  const [playerId, setPlayerId] = useState("");
+  const [zoneId, setZoneId] = useState("");
+  const [showHelp, setShowHelp] = useState(false);
+  const idMissing = playerId.trim().length === 0;
+  const zoneMissing = game.needsZone && zoneId.trim().length === 0;
+  const canSubmit = !idMissing && !zoneMissing;
+
+  return (
+    <div>
+      <TopBar title="Confirm order" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        <div style={{
+          background: C.forestDeep, color: C.cream, borderRadius: 14, padding: 18, marginBottom: 18,
+          display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
+        }}>
+          <div>
+            <div style={{ fontSize: 12, opacity: 0.75, marginBottom: 6 }}>You&#x2019;re topping up</div>
+            <div style={{ fontFamily: "Georgia, serif", fontSize: 18 }}>{game.name} &middot; {pkg.label}</div>
+          </div>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 22, color: C.clayLight, whiteSpace: "nowrap" }}>{fmt(pkg.price)}</div>
+        </div>
+
+        <div style={{
+          background: C.paper, border: `1px solid ${C.line}`, borderRadius: 14, padding: 20, marginBottom: 18,
+        }}>
+          <div style={{ display: "flex", gap: 12, marginBottom: 18 }}>
+            <div style={{
+              width: 30, height: 30, borderRadius: 15, background: C.forest, color: C.cream,
+              display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700,
+              flexShrink: 0, fontFamily: "Georgia, serif",
+            }}>1</div>
+            <div>
+              <div style={{ fontSize: 15, color: C.ink, fontWeight: 600 }}>Enter your account details</div>
+              <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 2 }}>
+                Use the {game.idLabel} needed to deliver your currency.
+              </div>
+            </div>
+          </div>
+
+          <label style={{ fontSize: 11, color: C.inkSoft, fontWeight: 700 }}>{game.idLabel}</label>
+          <input value={playerId} onChange={e => setPlayerId(e.target.value)}
+            placeholder={`Enter your ${game.idLabel}`}
+            style={{ ...inputStyle, marginTop: 6 }} />
+
+          {game.needsZone && (
+            <React.Fragment>
+              <label style={{ fontSize: 11, color: C.inkSoft, fontWeight: 700 }}>Zone ID</label>
+              <input value={zoneId} onChange={e => setZoneId(e.target.value)}
+                style={{ ...inputStyle, marginTop: 6 }} />
+            </React.Fragment>
+          )}
+
+          <button type="button" onClick={() => setShowHelp(h => !h)} style={{
+            width: "100%", padding: "12px 0", borderRadius: 10, border: `1px solid ${C.line}`,
+            background: C.cream, color: C.inkSoft, fontSize: 12.5, fontWeight: 600, cursor: "pointer", marginTop: 2,
+          }}>Where do I find it?</button>
+          {showHelp && (
+            <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 10, lineHeight: 1.5 }}>
+              Open {game.name}, go to your profile, and copy the ID number shown under your username.
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: C.inkSoft, marginTop: 4, marginBottom: 18 }}>
+          <span>Price</span><span style={{ color: C.ink, fontWeight: 600 }}>{fmt(pkg.price)}</span>
+        </div>
+        <button onClick={() => canSubmit && onConfirm("buy", playerId.trim(), zoneId.trim())} disabled={!canSubmit} style={{
+          width: "100%", padding: "15px 0", borderRadius: 12, border: "none",
+          background: canSubmit ? C.forest : C.line, color: canSubmit ? C.cream : C.inkSoft,
+          fontSize: 15, fontWeight: 700, cursor: canSubmit ? "pointer" : "not-allowed",
+        }}>Place order</button>
+        {idMissing && (
+          <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 10, textAlign: "center" }}>
+            Enter your {game.idLabel.toLowerCase()} to continue.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- GAME TAB (full list) ----------
+function GamesTab({ onOpenGame }) {
+  return (
+    <div>
+      <TopBar title="Game Top-Up" />
+      <div style={{ padding: "14px 14px 4px" }}>
+        <div style={{ fontSize: 12.5, color: C.inkSoft, marginBottom: 14, lineHeight: 1.5 }}>
+          Pick a game and package. Top-ups are delivered straight to the account ID you enter.
+        </div>
+        {GAME_CATALOG.map(g => (
+          <GameCard key={g.id} game={g} onOpen={onOpenGame} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- BILLS (airtime entry point) ----------
+function BillsPage({ onNav }) {
+  const items = [
+    { label: "Sell Airtime", desc: "Sell unused airtime for cash paid to your bank account", icon: "phone", banner: AIRTIME_SELL_BANNER, to: "airtime" },
+  ];
+  return (
+    <div>
+      <TopBar title="Bills" />
+      <div style={{ padding: "14px 14px 4px" }}>
+        {items.map(it => (
+          <button key={it.label} onClick={() => onNav(it.to)} style={{
+            width: "100%", textAlign: "left", background: C.paper, border: `1px solid ${C.line}`,
+            borderRadius: 14, cursor: "pointer", marginBottom: 14, padding: 0, overflow: "hidden",
+            display: "block",
+          }}>
+            <div style={{
+              height: 118, position: "relative", overflow: "hidden",
+              background: `linear-gradient(135deg, ${C.forestDeep}, ${C.forest})`,
+            }}>
+              <ImageSlide images={it.banner} cover fallbackIcon={it.icon} />
+            </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 15px" }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontFamily: "Georgia, serif", fontSize: 15, color: C.ink }}>{it.label}</div>
+                <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 3 }}>{it.desc}</div>
+              </div>
+              <Icon name="chevron" size={18} color={C.inkSoft} />
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- SELL AIRTIME ----------
+// The user sends real airtime to our collection number for their
+// network, then submits this form with their bank details. We can't
+// verify from the browser that the airtime arrived, so it's a "Pending
+// review" request: you get a Telegram alert, check the airtime landed,
+// then pay them by bank transfer.
+// Drop a file named airtime-banner.png next to this HTML file to show
+// a real photo here; missing file falls back to the phone icon.
+const AIRTIME_SELL_BANNER = ["airtime-banner.png"];
+
+function SellAirtimePage({ onBack, onSubmit }) {
+  const [network, setNetwork] = useState(AIRTIME_NETWORKS[0].id);
+  const [phone, setPhone] = useState("");
+  const [raw, setRaw] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const [bankName, setBankName] = useState("");
+  const [accountNumber, setAccountNumber] = useState("");
+  const [accountName, setAccountName] = useState("");
+
+  const numeric = Number(raw) || 0;
+  const tooLow = raw !== "" && numeric > 0 && numeric < AIRTIME_MIN;
+  const phoneValid = phone.trim().length >= 10;
+  const payout = Math.round(numeric * AIRTIME_SELL_RATE);
+  const bankValid = bankName.trim().length >= 2 && /^\d{10}$/.test(accountNumber) && accountName.trim().length >= 3;
+  const canSubmit = numeric >= AIRTIME_MIN && phoneValid && bankValid && confirmed;
+  const activeNetwork = AIRTIME_NETWORKS.find(n => n.id === network);
+
+  function handleAmountChange(v) {
+    setRaw(v.replace(/[^0-9]/g, ""));
+  }
+
+  function copyCollectionNumber() {
+    try { navigator.clipboard.writeText(activeNetwork.collectionNumber); } catch (e) {}
+  }
+
+  const sendingRef = React.useRef(false);
+  async function submit() {
+    if (!canSubmit || sendingRef.current) return;
+    sendingRef.current = true;   // ignore double taps
+    try {
+      const ok = await onSubmit(network, phone.trim(), numeric, payout, {
+        bankName: bankName.trim(), accountNumber, accountName: accountName.trim(),
+      });
+      if (ok) setSubmitted(true);
+    } finally {
+      sendingRef.current = false;
+    }
+  }
+
+  if (submitted) {
+    return (
+      <div>
+        <TopBar title="Sell Airtime" onBack={onBack} />
+        <div style={{ padding: "50px 24px", textAlign: "center" }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+            <IconBadge name="clock" size={52} iconSize={24} />
+          </div>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 17, color: C.ink, marginBottom: 10 }}>
+            Request submitted
+          </div>
+          <div style={{ fontSize: 13, color: C.inkSoft, lineHeight: 1.6 }}>
+            We're confirming the {fmt(numeric)} airtime landed on {activeNetwork.collectionNumber}.
+            Once verified, {fmt(payout)} is sent to your {bankName.trim()} account ({accountNumber}). Check Airtime Sale Record for status.
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <TopBar title="Sell Airtime" onBack={onBack} />
+      <div style={{
+        height: 130, position: "relative", overflow: "hidden",
+        background: `linear-gradient(120deg, ${C.forestDeep}, ${C.forest})`,
+      }}>
+        <ImageSlide images={AIRTIME_SELL_BANNER} cover fallbackIcon="phone" />
+      </div>
+      <div style={{ padding: 18 }}>
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Network</label>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 6, marginBottom: 18 }}>
+          {AIRTIME_NETWORKS.map(n => (
+            <button key={n.id} onClick={() => setNetwork(n.id)} style={{
+              padding: "12px 0", borderRadius: 10, cursor: "pointer", fontWeight: 700, fontSize: 13,
+              border: network === n.id ? `2px solid ${C.forest}` : `1px solid ${C.line}`,
+              background: network === n.id ? C.cream : C.paper, color: C.forest,
+            }}>{n.name}</button>
+          ))}
+        </div>
+
+        <div style={{
+          background: C.cream, border: `1px solid ${C.line}`, borderRadius: 12, padding: "14px 15px", marginBottom: 18,
+        }}>
+          <div style={{ fontSize: 11, color: C.inkSoft, marginBottom: 6 }}>Send your {activeNetwork.name} airtime to</div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span style={{ fontFamily: "Georgia, serif", fontSize: 18, color: C.ink }}>{activeNetwork.collectionNumber}</span>
+            <button onClick={copyCollectionNumber} style={{
+              border: `1px solid ${C.line}`, background: C.paper, borderRadius: 8, padding: "7px 12px",
+              fontSize: 11.5, fontWeight: 700, color: C.forest, cursor: "pointer",
+            }}>Copy</button>
+          </div>
+        </div>
+
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Phone number you're sending from</label>
+        <input value={phone} onChange={e => setPhone(e.target.value.replace(/[^0-9]/g, ""))}
+          inputMode="numeric" style={{ ...inputStyle, marginTop: 4 }} />
+
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Amount sent (minimum {fmt(AIRTIME_MIN)})</label>
+        <input
+          value={raw}
+          onChange={e => handleAmountChange(e.target.value)}
+          inputMode="numeric"
+          style={{
+            width: "100%", boxSizing: "border-box", padding: "13px 14px", borderRadius: 10,
+            border: `1px solid ${tooLow ? "#B8392A" : C.line}`, fontSize: 15, marginTop: 4, marginBottom: 6, color: C.ink,
+          }}
+        />
+        {tooLow && (
+          <div style={{ color: "#B8392A", fontSize: 12, marginBottom: 8 }}>Minimum is {fmt(AIRTIME_MIN)}.</div>
+        )}
+
+        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, color: C.inkSoft, marginTop: 10, marginBottom: 18 }}>
+          <span>You'll receive ({Math.round(AIRTIME_SELL_RATE * 100)}% payout rate)</span>
+          <span style={{ color: C.forest, fontWeight: 700 }}>{fmt(payout)}</span>
+        </div>
+
+        <div style={{ fontSize: 11, color: C.inkSoft, marginBottom: 8 }}>Where should we pay you?</div>
+        <input value={bankName} onChange={e => setBankName(e.target.value)} placeholder="Bank name (e.g. GTBank)"
+          style={{ ...inputStyle }} />
+        <input value={accountNumber} onChange={e => setAccountNumber(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))}
+          inputMode="numeric" placeholder="Account number (10 digits)" style={{ ...inputStyle }} />
+        <input value={accountName} onChange={e => setAccountName(e.target.value)} placeholder="Account name"
+          style={{ ...inputStyle, marginBottom: 18 }} />
+
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 10, fontSize: 12.5, color: C.ink, marginBottom: 18, cursor: "pointer" }}>
+          <input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} style={{ marginTop: 2 }} />
+          I've already sent this airtime to the number above.
+        </label>
+
+        <button onClick={submit} disabled={!canSubmit} style={{
+          width: "100%", padding: "15px 0", borderRadius: 12, border: "none",
+          background: canSubmit ? C.forest : C.line, color: canSubmit ? C.cream : C.inkSoft,
+          fontSize: 15, fontWeight: 700, cursor: canSubmit ? "pointer" : "not-allowed",
+        }}>Submit for review</button>
+
+        <div style={{
+          marginTop: 14, fontSize: 11.5, color: C.inkSoft, background: C.cream,
+          border: `1px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", lineHeight: 1.5,
+        }}>
+          We verify every airtime sale manually, then send your payout to the bank account above. Double-check the account number \u2014 transfers can't be reversed.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- PAY FOR AN ORDER (bank transfer popup) ----------
+function PayOrder({ order, onBack, onClaim }) {
+  const [copied, setCopied] = useState("");
+  if (!order) return null;
+  const configured = BANK_ACCOUNT_NUMBER && BANK_ACCOUNT_NAME;
+  const awaiting = order.status === "Awaiting payment";
+
+  function copy(label, value) {
+    const done = () => { setCopied(label); setTimeout(() => setCopied(""), 1500); };
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value).then(done, done);
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    done();
+  }
+
+  const Row = ({ label, value }) => (
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "11px 0", borderBottom: `1px solid ${C.line}` }}>
+      <div>
+        <div style={{ fontSize: 11, color: C.inkSoft }}>{label}</div>
+        <div style={{ fontFamily: "Georgia, serif", fontSize: 16, color: C.ink, marginTop: 2 }}>{value}</div>
+      </div>
+      <button onClick={() => copy(label, String(value))} style={{
+        background: C.cream, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 12px",
+        fontSize: 12, fontWeight: 600, color: C.forest, cursor: "pointer",
+      }}>{copied === label ? "Copied" : "Copy"}</button>
+    </div>
+  );
+
+  return (
+    <div onClick={onBack} style={{
+      position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.55)",
+      display: "flex", alignItems: "flex-end", justifyContent: "center",
+    }}>
+      <style>{`@keyframes topmeSheet { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }`}</style>
+      <div onClick={e => e.stopPropagation()} style={{
+        width: "100%", maxWidth: 420, maxHeight: "92vh", overflowY: "auto", boxSizing: "border-box",
+        background: C.cream, borderRadius: "20px 20px 0 0", padding: "10px 18px 22px",
+        animation: "topmeSheet 0.25s ease-out",
+      }}>
+        <div style={{ width: 40, height: 4, borderRadius: 2, background: C.line, margin: "0 auto 12px" }} />
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 17, color: C.ink }}>Pay for your order</div>
+          <button onClick={onBack} aria-label="Close" style={{
+            background: "none", border: "none", fontSize: 24, lineHeight: 1, color: C.inkSoft, cursor: "pointer",
+          }}>&times;</button>
+        </div>
+        <div style={{
+          background: `linear-gradient(125deg, ${C.forestDeep}, ${C.forest})`, color: C.cream,
+          borderRadius: 14, padding: 18, marginBottom: 16,
+        }}>
+          <div style={{ fontSize: 12, opacity: 0.75 }}>Amount to transfer</div>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 28, marginTop: 4 }}>{fmt(order.price)}</div>
+          <div style={{ fontSize: 12, opacity: 0.85, marginTop: 8 }}>
+            {order.productName} &middot; {order.tierLabel} &middot; {order.detail}
+          </div>
+        </div>
+
+        {configured ? (
+          <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, padding: "4px 14px", marginBottom: 14, background: C.paper }}>
+            {BANK_NAME ? <Row label="Bank" value={BANK_NAME} /> : null}
+            <Row label="Account number" value={BANK_ACCOUNT_NUMBER} />
+            <Row label="Account name" value={BANK_ACCOUNT_NAME} />
+            <Row label="Narration / reference" value={orderRef(order)} />
+          </div>
+        ) : (
+          <div style={{ border: `1px solid ${C.line}`, borderRadius: 12, padding: 14, marginBottom: 14, fontSize: 13, color: C.inkSoft, background: C.cream }}>
+            Payment details aren't set up yet. Please contact support to complete this order.
+          </div>
+        )}
+
+        <div style={{ fontSize: 12, color: C.inkSoft, lineHeight: 1.6, marginBottom: 16 }}>
+          Transfer the exact amount and put the reference <b>{orderRef(order)}</b> in the narration.
+          Then tap the button below. We deliver as soon as the payment is confirmed.
+        </div>
+
+        {awaiting ? (
+          <button onClick={() => onClaim(order.id)} style={{
+            width: "100%", padding: "15px 0", borderRadius: 12, border: "none",
+            background: C.clay, color: C.cream, fontSize: 15, fontWeight: 700, cursor: "pointer",
+          }}>I've made the payment</button>
+        ) : (
+          <div style={{ textAlign: "center", fontSize: 13, color: C.forest, fontWeight: 600 }}>
+            Status: {order.status}
+          </div>
+        )}
+        {!awaiting && (
+          <button onClick={onBack} style={{
+            width: "100%", marginTop: 10, padding: "13px 0", borderRadius: 12, background: "transparent",
+            border: `1px solid ${C.line}`, color: C.inkSoft, fontSize: 13, fontWeight: 600, cursor: "pointer",
+          }}>Close</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- MY ----------
+function MyPage({ onNav, userId, phone, unreadCount = 0, isAdmin = false, guest = false }) {
+  const rows = [
+    { label: "Message", icon: "bell", badge: unreadCount > 0 ? unreadCount : null, to: "message" },
+    { label: "Personal", icon: "user", to: "personal" },
+    { label: "Purchase History", icon: "history", to: "purchaseHistory" },
+    { label: "Airtime Sale Record", icon: "doc", to: "airtimeSaleRecord" },
+    { label: "Saved", icon: "star", to: "saved" },
+    ...(isAdmin ? [{ label: "Manage Posts", icon: "settings", to: "managePosts" }] : []),
+    { label: "About Us", icon: "info", to: "about" },
+    { label: "Privacy Policy", icon: "lock", to: "privacy" },
+  ].filter(r => !guest || r.to === "saved" || r.to === "about" || r.to === "privacy");
+  return (
+    <div>
+      <div style={{
+        background: `linear-gradient(125deg, ${C.forestDeep}, ${C.forest})`, color: C.cream,
+        padding: "22px 18px 26px",
+      }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <span style={{ width: 48, height: 48, borderRadius: "50%", background: "rgba(246,242,234,0.14)", border: "1px solid rgba(246,242,234,0.28)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+            <Icon name="user" size={22} color={C.cream} />
+          </span>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 600 }}>{guest ? "Guest" : phone}</div>
+            <div style={{ fontSize: 12, marginTop: 3, opacity: 0.8 }}>{guest ? "Log in to order or sell airtime" : "ID: " + userId}</div>
+          </div>
+        </div>
+      </div>
+      <div style={{ padding: 14 }}>
+        {rows.map(r => (
+          <button key={r.label} onClick={() => onNav(r.to)} style={{
+            width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center",
+            background: C.paper, border: "none", borderBottom: `1px solid ${C.line}`,
+            padding: "13px 4px", cursor: "pointer",
+          }}>
+            <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <IconBadge name={r.icon} size={36} iconSize={16} />
+              <span style={{ fontSize: 14, color: C.ink }}>{r.label}</span>
+            </span>
+            <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              {r.badge && (
+                <span style={{
+                  background: C.clay, color: C.cream, fontSize: 11, fontWeight: 700,
+                  borderRadius: 10, padding: "1px 7px",
+                }}>{r.badge}</span>
+              )}
+              <Icon name="chevron" size={16} color={C.inkSoft} />
+            </span>
+          </button>
+        ))}
+        {guest ? (
+          <button onClick={() => onNav("login")} style={{
+            width: "100%", marginTop: 18, background: C.forest, border: "none", color: C.cream,
+            borderRadius: 10, padding: "13px 0", fontWeight: 700, cursor: "pointer",
+          }}>Log in or create an account</button>
+        ) : <button onClick={() => onNav("logout")} style={{
+          width: "100%", marginTop: 18, background: "#B8392A", border: "none", color: C.cream,
+          borderRadius: 10, padding: "13px 0", fontWeight: 700, cursor: "pointer",
+          display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+        }}><Icon name="power" size={16} color={C.cream} />Logout</button>}
+      </div>
+    </div>
+  );
+}
+
+// ---------- PHOTO SLIDESHOW (reusable) ----------
+// Cycles through whatever image filenames are passed in, wherever a
+// brand mark or game banner would otherwise be a plain icon/gradient.
+// Any filename that 404s is skipped silently and never retried, so
+// dropping in 1, 2, or 3 real photos just works — no placeholders
+// needed for the rest. Falls back to an icon if none of the images
+// are present yet.
+function ImageSlide({ images, size = 64, intervalMs = 5000, cover = false, fallbackIcon = "leaf" }) {
+  const [index, setIndex] = useState(0);
+  const [failedAll, setFailedAll] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const failedSet = React.useRef(new Set());
+
+  React.useEffect(() => {
+    if (failedAll || images.length <= 1) return;
+    const t = setInterval(() => {
+      setIndex(i => {
+        let next = (i + 1) % images.length;
+        // skip over any slide already known to be missing
+        let tries = 0;
+        while (failedSet.current.has(next) && tries < images.length) {
+          next = (next + 1) % images.length;
+          tries++;
+        }
+        return next;
+      });
+    }, intervalMs);
+    return () => clearInterval(t);
+  }, [failedAll, intervalMs, images]);
+
+  // Auto-return to the slideshow 10 seconds after opening fullscreen.
+  React.useEffect(() => {
+    if (!fullscreen) return;
+    const t = setTimeout(() => setFullscreen(false), 10000);
+    return () => clearTimeout(t);
+  }, [fullscreen]);
+
+  function handleError() {
+    failedSet.current.add(index);
+    if (failedSet.current.size >= images.length) {
+      setFailedAll(true);
+      return;
+    }
+    setIndex(i => (i + 1) % images.length);
+  }
+
+  if (!images.length || failedAll) {
+    return <Icon name={fallbackIcon} size={size * 0.75} color={C.cream} strokeWidth={1.3} />;
+  }
+
+  const imgEl = (
+    <img
+      key={images[index]}
+      src={images[index]}
+      alt=""
+      onError={handleError}
+      onClick={cover ? () => setFullscreen(true) : undefined}
+      style={cover
+        ? { width: "100%", height: "100%", objectFit: "cover", cursor: "pointer" }
+        : { width: size, height: size, objectFit: "contain", borderRadius: size * 0.18 }}
+    />
+  );
+
+  if (!fullscreen) return imgEl;
+
+  return (
+    <div onClick={() => setFullscreen(false)} style={{
+      position: "fixed", inset: 0, background: "rgba(0,0,0,0.92)", zIndex: 999,
+      display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+    }}>
+      <img src={images[index]} alt="" style={{ maxWidth: "92%", maxHeight: "80%", objectFit: "contain" }} />
+    </div>
+  );
+}
+
+// Brand-mark image — used on the Auth (login/register) header banner.
+// Drop a file named image.png next to this HTML file and it appears
+// automatically; if it's missing, the leaf icon is the fallback so the
+// screen never shows a broken-image icon.
+const LOGO_SLIDES = ["image.png"];
+
+function LogoSlide({ size = 64, intervalMs = 5000, cover = false }) {
+  return <ImageSlide images={LOGO_SLIDES} size={size} intervalMs={intervalMs} cover={cover} fallbackIcon="leaf" />;
+}
+
+// ---------- LOGIN / REGISTER ----------
+// ---------- CAPTCHA ----------
+// A drawn, scrambled-character challenge \u2014 the person must type what
+// they see before registering. This is a basic bot deterrent, not real
+// security (anyone reading the page source can see the answer in
+// React state) \u2014 it stops simple automated signup spam, not a
+// determined attacker. Canvas-drawn so the code can't be selected/
+// copy-pasted as plain text the way a plain <div> of characters could be.
+const CAPTCHA_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I to avoid confusion
+
+function generateCaptchaCode(length = 5) {
+  let code = "";
+  for (let i = 0; i < length; i++) {
+    code += CAPTCHA_CHARS[Math.floor(Math.random() * CAPTCHA_CHARS.length)];
+  }
+  return code;
+}
+
+function Captcha({ code, onRefresh }) {
+  const canvasRef = React.useRef(null);
+
+  React.useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const w = canvas.width, h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "#F6F2EA";
+    ctx.fillRect(0, 0, w, h);
+
+    // noise lines
+    for (let i = 0; i < 5; i++) {
+      ctx.strokeStyle = `rgba(27, 58, 43, ${0.12 + Math.random() * 0.15})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(Math.random() * w, Math.random() * h);
+      ctx.lineTo(Math.random() * w, Math.random() * h);
+      ctx.stroke();
+    }
+
+    // scattered dots
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = `rgba(107, 107, 99, ${0.15 + Math.random() * 0.2})`;
+      ctx.beginPath();
+      ctx.arc(Math.random() * w, Math.random() * h, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // each character, rotated and offset a bit
+    const charWidth = w / code.length;
+    for (let i = 0; i < code.length; i++) {
+      ctx.save();
+      const cx = charWidth * i + charWidth / 2;
+      const cy = h / 2 + (Math.random() * 10 - 5);
+      ctx.translate(cx, cy);
+      ctx.rotate((Math.random() * 0.5 - 0.25));
+      ctx.font = "bold 26px Georgia, serif";
+      ctx.fillStyle = ["#1B3A2B", "#11271C", "#C9703D"][i % 3];
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(code[i], 0, 0);
+      ctx.restore();
+    }
+  }, [code]);
+
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12 }}>
+      <canvas ref={canvasRef} width={160} height={50} style={{
+        borderRadius: 8, border: `1px solid ${C.line}`, display: "block",
+      }} />
+      <button type="button" onClick={onRefresh} style={{
+        border: `1px solid ${C.line}`, background: C.paper, borderRadius: 8,
+        width: 38, height: 38, display: "flex", alignItems: "center", justifyContent: "center",
+        cursor: "pointer", flexShrink: 0,
+      }} aria-label="Refresh captcha">
+        <Icon name="refresh" size={16} color={C.inkSoft} />
+      </button>
+    </div>
+  );
+}
+
+// ---------- ACCOUNTS (local demo) ----------
+// Login is by phone number. See api.register / api.login above.
+function normalizePhone(phone) {
+  return phone.replace(/\D/g, "");
+}
+
+// General international phone check (not Nigeria-specific): after
+// stripping everything but digits, a real phone number is 7\u201315 digits
+// long \u2014 the E.164 range every country's numbers fall within.
+function isValidPhone(normPhone) {
+  return /^\d{7,15}$/.test(normPhone);
+}
+
+async function registerAccount(phone, password, email) {
+  const normPhone = normalizePhone(phone);
+  const cleanEmail = (email || "").trim();
+  const res = await api.register(normPhone, password, cleanEmail);
+  if (res.error) return { ok: false, error: res.error.message };
+  return { ok: true, account: { phone: normPhone, email: cleanEmail } };
+}
+
+async function checkLogin(phone, password) {
+  const normPhone = normalizePhone(phone);
+  const res = await api.login(normPhone, password);
+  if (res.error) return { ok: false, error: res.error.message };
+  return { ok: true, account: { phone: normPhone, email: res.user.email } };
+}
+
+async function getCurrentSession() {
+  const { data } = await sb.auth.getSession();
+  return data.session ? { user: { id: data.session.user.id } } : null;
+}
+
+async function signOutAccount() {
+  await api.logout();
+}
+
+
+function Auth({ mode, setMode, onLogin, onClose }) {
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [captchaCode, setCaptchaCode] = useState(() => generateCaptchaCode());
+  const [captchaInput, setCaptchaInput] = useState("");
+  const [error, setError] = useState("");
+
+  function refreshCaptcha() {
+    setCaptchaCode(generateCaptchaCode());
+    setCaptchaInput("");
+  }
+
+  function resetFormError() {
+    if (error) setError("");
+  }
+
+  async function submit() {
+    const normPhone = normalizePhone(phone);
+    if (!isValidPhone(normPhone)) {
+      setError("Enter a valid phone number.");
+      return;
+    }
+    if (mode === "register" && !/^\S+@\S+\.\S+$/.test(email.trim())) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
+    if (mode === "register" && captchaInput.trim().toUpperCase() !== captchaCode) {
+      setError("The code you entered doesn\u2019t match the image.");
+      refreshCaptcha();
+      return;
+    }
+
+    setError("");
+    if (mode === "register") {
+      const result = await registerAccount(phone, password, email.trim());
+      if (!result.ok) {
+        setError(result.error);
+        refreshCaptcha();
+        return;
+      }
+      onLogin();
+    } else {
+      const result = await checkLogin(phone, password);
+      if (!result.ok) {
+        setError(result.error);
+        refreshCaptcha();
+        return;
+      }
+      onLogin();
+    }
+  }
+
+  return (
+    <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
+      <div style={{
+        height: 190, background: `linear-gradient(125deg, ${C.forestDeep}, ${C.forest})`,
+        display: "flex", alignItems: "center", justifyContent: "center", position: "relative",
+        overflow: "hidden",
+      }}>
+        <div style={{ position: "absolute", inset: 0 }}>
+          <LogoSlide cover />
+        </div>
+        <div style={{
+          position: "absolute", inset: 0,
+          background: "linear-gradient(180deg, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0) 35%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.25) 100%)",
+        }} />
+        <div style={{
+          position: "absolute", left: 18, top: 16, color: C.cream, fontFamily: "Georgia, serif",
+          fontSize: 18, letterSpacing: 0.5,
+        }}>Xcoira</div>
+        <button onClick={onClose} style={{
+          position: "absolute", right: 14, top: 12, background: "rgba(0,0,0,0.45)", color: C.cream,
+          border: "none", borderRadius: 20, padding: "7px 13px", fontSize: 12, fontWeight: 700, cursor: "pointer",
+        }}>Continue browsing</button>
+      </div>
+      {!STORAGE_OK && (
+        <div style={{ background: "#FBEAE7", color: "#B8392A", fontSize: 12, padding: "10px 18px", lineHeight: 1.5 }}>
+          This browser is blocking saved logins. You can still sign in, but your account is only kept until you close or reload the page. Open the app in Chrome to keep it.
+        </div>
+      )}
+      <div style={{ flex: 1, padding: "28px 22px", background: C.cream }}>
+        <div style={{ fontFamily: "Georgia, serif", fontSize: 22, color: C.ink, marginBottom: 18 }}>
+          {mode === "login" ? "Welcome back" : "Create your account"}
+        </div>
+        <div style={{ position: "relative", marginBottom: 12 }}>
+          <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: C.inkSoft }}>
+            <Icon name="phone" size={17} />
+          </span>
+          <input value={phone} onChange={e => { setPhone(e.target.value); resetFormError(); }}
+            placeholder="Phone number" inputMode="tel" autoComplete="tel"
+            style={{ ...inputStyle, paddingLeft: 40, marginBottom: 0 }} />
+        </div>
+        {mode === "register" && (
+          <div style={{ position: "relative", marginBottom: 12, marginTop: 12 }}>
+            <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: C.inkSoft }}>
+              <Icon name="mail" size={16} />
+            </span>
+            <input value={email} onChange={e => { setEmail(e.target.value); resetFormError(); }}
+              placeholder="Email address" type="email" inputMode="email" autoComplete="email"
+              style={{ ...inputStyle, paddingLeft: 40, marginBottom: 0 }} />
+          </div>
+        )}
+        <div style={{ position: "relative", marginBottom: 12, marginTop: 12 }}>
+          <span style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", color: C.inkSoft }}>
+            <Icon name="lock" size={17} />
+          </span>
+          <input value={password} onChange={e => { setPassword(e.target.value); resetFormError(); }}
+            placeholder="Password" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} style={{ ...inputStyle, paddingLeft: 40, marginBottom: 0 }} />
+        </div>
+        {mode === "register" && (
+          <div style={{ marginTop: 16 }}>
+            <label style={{ fontSize: 11, color: C.inkSoft, display: "block", marginBottom: 6 }}>
+              Type the code shown below
+            </label>
+            <Captcha code={captchaCode} onRefresh={refreshCaptcha} />
+            <input value={captchaInput} onChange={e => { setCaptchaInput(e.target.value); resetFormError(); }}
+              placeholder="Enter code" style={{ ...inputStyle, marginBottom: 0, letterSpacing: 2 }} />
+          </div>
+        )}
+        {error && (
+          <div style={{ color: "#B8392A", fontSize: 12.5, marginTop: 10, lineHeight: 1.4 }}>{error}</div>
+        )}
+        <button onClick={submit} style={{
+          width: "100%", padding: "15px 0", borderRadius: 12, border: "none",
+          background: C.forest, color: C.cream, fontSize: 15, fontWeight: 700,
+          cursor: "pointer", marginTop: 18,
+        }}>{mode === "login" ? "Log in" : "Register"}</button>
+        <button onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); refreshCaptcha(); }} style={{
+          width: "100%", padding: "15px 0", borderRadius: 12, marginTop: 10,
+          border: `1px solid ${C.forest}`, background: "none", color: C.forest,
+          fontSize: 15, fontWeight: 700, cursor: "pointer",
+        }}>{mode === "login" ? "Create an account" : "I have an account"}</button>
+      </div>
+    </div>
+  );
+}
+
+const inputStyle = {
+  width: "100%", boxSizing: "border-box", padding: "14px 15px", borderRadius: 10,
+  border: `1px solid ${C.line}`, fontSize: 14, marginBottom: 12, background: C.paper,
+};
+
+function Simple({ title, onBack, icon, children }) {
+  return (
+    <div>
+      <TopBar title={title} onBack={onBack} />
+      <div style={{ padding: "40px 24px", color: C.inkSoft, fontSize: 13, textAlign: "center" }}>
+        {icon && (
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+            <IconBadge name={icon} size={52} iconSize={24} />
+          </div>
+        )}
+        {children || "Nothing here yet."}
+      </div>
+    </div>
+  );
+}
+
+const SIMPLE_PAGES = {};
+
+// Real record list, backed by localStorage state — replaces the old
+// always-empty placeholder pages for the four ledger screens.
+function RecordList({ title, icon, onBack, rows, emptyText, renderRow }) {
+  return (
+    <div>
+      <TopBar title={title} onBack={onBack} />
+      {rows.length === 0 ? (
+        <div style={{ padding: "40px 24px", color: C.inkSoft, fontSize: 13, textAlign: "center" }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+            <IconBadge name={icon} size={52} iconSize={24} />
+          </div>
+          {emptyText}
+        </div>
+      ) : (
+        <div style={{ padding: 14 }}>
+          {rows.slice().reverse().map(r => renderRow(r))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function recordRowStyle() {
+  return {
+    background: C.paper, border: `1px solid ${C.line}`, borderRadius: 12,
+    padding: "13px 15px", marginBottom: 10,
+  };
+}
+
+function fmtWhen(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-NG", { day: "2-digit", month: "short", year: "numeric" }) +
+    " \u00b7 " + d.toLocaleTimeString("en-NG", { hour: "2-digit", minute: "2-digit" });
+}
+
+// ---------- PERSONAL (real account fields) ----------
+// ---------- ABOUT US ----------
+// ---------- PROOF (honest explainer instead of a payout screenshot wall) ----------
+// We deliberately don't use a "proof of payout" screenshot feed here \u2014
+// that format is built to manufacture social pressure regardless of
+// whether the screenshots are genuine. This explains the real mechanics
+// of the wallet instead, which a real user can actually verify for
+// themselves by trying it.
+function ProofPage({ onBack }) {
+  const Step = ({ n, title, body }) => (
+    <div style={{ display: "flex", gap: 14, marginBottom: 18 }}>
+      <div style={{
+        width: 28, height: 28, borderRadius: 14, background: C.forest, color: C.cream,
+        display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 700,
+        flexShrink: 0,
+      }}>{n}</div>
+      <div>
+        <div style={{ fontSize: 14, color: C.ink, fontWeight: 600, marginBottom: 3 }}>{title}</div>
+        <div style={{ fontSize: 12.5, color: C.inkSoft, lineHeight: 1.5 }}>{body}</div>
+      </div>
+    </div>
+  );
+  return (
+    <div>
+      <TopBar title="How it works" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        <Step n="1" title="Choose a package"
+          body="Pick a game and a package, enter your player ID, and place your order at the price shown \u2014 no hidden fees." />
+        <Step n="2" title="Pay by bank transfer"
+          body="Send the exact amount to our account using your order reference. We top up your game as soon as the payment is confirmed." />
+        <Step n="3" title="Sell airtime for cash"
+          body="Send airtime to the collection number shown, then submit the request with your bank details. We verify it landed and pay you by bank transfer." />
+        <Step n="4" title="We confirm and pay"
+          body="Airtime sale requests show as Pending until marked Paid \u2014 check Airtime Sale Record any time to see status." />
+        <div style={{
+          marginTop: 8, fontSize: 11.5, color: C.inkSoft, background: C.cream,
+          border: `1px solid ${C.line}`, borderRadius: 10, padding: "12px 14px", lineHeight: 1.5,
+        }}>
+          {"You can verify every step yourself inside the app \u2014 Purchase History and Airtime Sale Record show your own real activity."}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- APP (download link / QR placeholder) ----------
+function AppPage({ onBack }) {
+  return (
+    <div>
+      <TopBar title="Get the App" onBack={onBack} />
+      <div style={{ padding: 18, textAlign: "center" }}>
+        <div style={{
+          width: 160, height: 160, margin: "10px auto 18px", borderRadius: 16,
+          background: C.cream, border: `1px solid ${C.line}`, display: "flex",
+          alignItems: "center", justifyContent: "center", color: C.inkSoft, fontSize: 12,
+        }}>
+          [QR code goes here]
+        </div>
+        <div style={{ fontFamily: "Georgia, serif", fontSize: 16, color: C.ink, marginBottom: 8 }}>
+          Xcoira for Android
+        </div>
+        <div style={{ fontSize: 12.5, color: C.inkSoft, marginBottom: 18, lineHeight: 1.5 }}>
+          Scan the QR code or tap below to download the installable app build.
+        </div>
+        <a href="#" onClick={e => e.preventDefault()} style={{
+          display: "inline-block", width: "100%", padding: "14px 0", borderRadius: 12,
+          background: C.forest, color: C.cream, fontSize: 15, fontWeight: 700, textDecoration: "none",
+        }}>Download APK</a>
+        <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 14, lineHeight: 1.5 }}>
+          {"Placeholder \u2014 replace the QR code image and the download link above with your real app build once it's published."}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AboutPage({ onBack }) {
+  const Section = ({ title, children }) => (
+    <div style={{ marginBottom: 22 }}>
+      <div style={{ fontFamily: "Georgia, serif", fontSize: 15, color: C.ink, marginBottom: 6 }}>{title}</div>
+      <div style={{ fontSize: 13, color: C.inkSoft, lineHeight: 1.6 }}>{children}</div>
+    </div>
+  );
+  return (
+    <div>
+      <TopBar title="About Us" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        <Section title="What Xcoira is">
+          {"Xcoira is an instant top-up platform. Order Free Fire diamonds and Call of Duty Mobile CP at fixed, published prices \u2014 or sell your unused airtime for cash. It also shares information and opportunities: ways to earn with AI, places to buy and sell, useful platforms, news, airdrops and sports."}
+        </Section>
+        <Section title="How it works">
+          {"Pick a game package, place your order, and we top it up by hand \u2014 every price is fixed at the time of purchase, no market drift. Selling airtime works the other way: send it to our collection number, submit the request with your bank details, and we pay you by bank transfer once it's verified."}
+        </Section>
+        <Section title="Our company">
+          Xcoira is based in Nigeria. We're building Xcoira to give everyday people a
+          fast, simple way to top up games and turn unused airtime into cash.
+        </Section>
+        <Section title="Contact us">
+          <div style={{ whiteSpace: "pre-line" }}>
+            Email: leyx002@gmail.com{"\n"}Phone: 0902 047 6228
+          </div>
+        </Section>
+      </div>
+    </div>
+  );
+}
+
+function PersonalPage({ profile, onBack, onSave }) {
+  const [name, setName] = useState(profile.name || "");
+  const [email, setEmail] = useState(profile.email || "");
+  const [phone, setPhone] = useState(profile.phone || "");
+  const [saved, setSaved] = useState(false);
+
+  function submit() {
+    onSave({ name: name.trim(), email: email.trim(), phone: phone.trim() });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  }
+
+  return (
+    <div>
+      <TopBar title="Personal" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Full name</label>
+        <input value={name} onChange={e => setName(e.target.value)} placeholder=""
+          style={{ ...inputStyle, marginTop: 4 }} />
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Email</label>
+        <input value={email} onChange={e => setEmail(e.target.value)} placeholder="" type="email"
+          style={{ ...inputStyle, marginTop: 4 }} />
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Phone number</label>
+        <input value={phone} onChange={e => setPhone(e.target.value)} placeholder=""
+          style={{ ...inputStyle, marginTop: 4, marginBottom: 18 }} />
+        <button onClick={submit} style={{
+          width: "100%", padding: "14px 0", borderRadius: 12, border: "none",
+          background: C.forest, color: C.cream, fontSize: 15, fontWeight: 700, cursor: "pointer",
+        }}>Save changes</button>
+        {saved && (
+          <div style={{ textAlign: "center", color: C.forest, fontSize: 12.5, marginTop: 10, fontWeight: 600 }}>
+            Saved
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------- MESSAGES (real auto-generated notifications) ----------
+function MessagesPage({ notifications, onBack, onMarkAllRead }) {
+  React.useEffect(() => { onMarkAllRead(); }, []);
+  return (
+    <div>
+      <TopBar title="Messages" onBack={onBack} />
+      {notifications.length === 0 ? (
+        <div style={{ padding: "40px 24px", color: C.inkSoft, fontSize: 13, textAlign: "center" }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+            <IconBadge name="bell" size={52} iconSize={24} />
+          </div>
+          No messages yet. You'll see updates here when you place an order or sell airtime.
+        </div>
+      ) : (
+        <div style={{ padding: 14 }}>
+          {notifications.slice().reverse().map(n => (
+            <div key={n.id} style={recordRowStyle()}>
+              <div style={{ fontSize: 13.5, color: C.ink, lineHeight: 1.45 }}>{n.text}</div>
+              <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 5 }}>{fmtWhen(n.at)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- INFORMATION & OPPORTUNITIES ----------
+// Starter cards are [title, description, link]. Edit freely. News, airdrop
+// and sports updates are published from My > Manage Posts (admin only) and
+// stored in the "posts" table (run posts.sql once in Supabase).
+// An explanation. Money figures inside are made-up examples to show the arithmetic.
+// guide(title, short summary, { how, example, need, steps, customers, mistakes, grow, watch, links })
+const guide = (title, body, g) => ({ title, body, guide: { links: [], mistakes: [], ...g } });
+
+const SECTIONS = {
+  ai: {
+    label: "Make Money Online", icon: "spark", color: C.forest, title: "Make money online",
+    lead: "Money online comes from solving a problem for someone. Choose one method, practise it, then find your first customer. No method guarantees income, and most take weeks or months before they pay well.",
+    groups: { "Explanations": [
+      guide("Using AI to earn", "AI does not pay you. A person pays you, and AI helps you work faster and better.", {
+        how: "AI tools are computer programs you can talk to. You type what you want and they suggest words, ideas, plans or pictures. That is only a first draft. Your job is to know what the customer wants, correct mistakes, add the customer's real details and deliver something they can use.\n\nPeople do not pay because you used AI. They pay because they now have a flyer, a price list or a week of posts they did not have time to make.",
+        example: "Mama Ngozi sells food and wants more orders. You ask her about her menu, prices and delivery area. AI helps you write short captions, you design a flyer on your phone, check every price with her and send the files. Say you charge ₦3,000 and spend ₦500 on data: ₦2,500 is left for your time.",
+        need: "A smartphone, data, basic English, a free design app and time to practise every day for the first two weeks.",
+        steps: ["Choose one service only, for example flyers, captions or CV writing.", "Practise by making 3 samples for imaginary businesses.", "Ask two friends to point out mistakes.", "Set a simple price and say how many changes the customer gets.", "Deliver, ask for comments, and ask permission to use the work as a sample."],
+        customers: "Start with people who already know you: shops on your street, your church or mosque, event planners and food sellers. Show a sample made for their kind of business. Put your samples on WhatsApp Status.",
+        mistakes: ["Sending AI writing without reading it.", "Inventing prices, facts or testimonials for a client.", "Offering ten services at once."],
+        grow: "After a few customers, offer a monthly package, such as a fixed number of posts each month. Repeat customers are easier than new ones.",
+        watch: "If someone says an AI app or robot will pay you every day after you deposit money, do not pay. That is not work.",
+        links: [["Claude", "https://claude.ai"], ["Canva", "https://www.canva.com"]] }),
+      guide("Freelancing", "You do a job for a client, often far away, and get paid for that job.", {
+        how: "Freelancing means you are not a full-time worker for one company. A client has a task, you agree on price and time, you do it and you are paid. Websites such as Fiverr and Upwork connect the two sides and take a fee from the money.\n\nThe hard part is the first job, because you have no reviews yet. Clear samples and quick, polite replies help.",
+        example: "A shop owner needs descriptions for 20 products. You agree on a price and two days. You send five first so they can check the style, then finish the rest.",
+        need: "One skill, three samples, a phone or laptop, an email address and a payment method the platform supports in your country.",
+        steps: ["List what you can already do well.", "Make samples that look like real client work.", "Open one profile with a clear photo and a plain description.", "Apply to small jobs and mention the client's exact need in your first line.", "Deliver early and ask for a review."],
+        customers: "Besides the websites, tell former classmates and people on LinkedIn what you do. Local businesses also hire freelancers.",
+        mistakes: ["Copying another person's samples.", "Accepting a deadline you cannot meet.", "Moving payment outside the platform, which removes your protection."],
+        grow: "Raise your price slowly as your reviews grow, and specialise in one type of client.",
+        watch: "A real client will not ask you to pay to get the job. Be careful with anyone who sends a \"cheque\" and asks you to send part of it back.",
+        links: [["Fiverr", "https://www.fiverr.com"], ["Upwork", "https://www.upwork.com"]] }),
+      guide("Making videos and content", "You build an audience first, then earn from adverts, brands or your own products.", {
+        how: "You post videos that teach, explain or entertain. When people watch and follow, you can earn in several ways: a platform's own payment programme if you qualify, businesses paying you to show their product, or selling your own service.\n\nEach platform sets its own rules about who can be paid and from which countries, so read them first. Many creators earn nothing for months.",
+        example: "You post short videos that explain how to cook cheap meals. After people trust you, a seller of kitchen items pays you to use one of them in a video.",
+        need: "A phone with a decent camera, a quiet place, a topic you know and a schedule you can keep.",
+        steps: ["Choose one topic.", "Plan ten video ideas before you start.", "Make the first three seconds clear so people stay.", "Post regularly for at least two months.", "Check which videos people finish and make more like them."],
+        customers: "Answer comments, share your videos where your audience already is, and contact small brands once you have a steady following.",
+        mistakes: ["Changing topic every week.", "Using other people's videos or music without permission.", "Buying fake followers, which can get your account closed."],
+        grow: "Turn your best topic into a paid class, e-book or service so you do not depend on one platform.",
+        watch: "Do not pay anyone who promises to \"monetise\" your account or asks for your password.",
+        links: [["YouTube", "https://www.youtube.com"], ["TikTok", "https://www.tiktok.com"]] }),
+      guide("Social media management", "Businesses pay you to run their WhatsApp, Instagram or Facebook pages.", {
+        how: "Many business owners are too busy to post and reply. You plan posts, take or edit photos, write captions and answer common questions. You are paid per week or per month.",
+        example: "A salon pays you monthly to post three times a week and reply to booking questions. You agree in writing on the number of posts and the reply hours.",
+        need: "A phone, good writing, patience with customers and honesty, because you will handle the business's accounts.",
+        steps: ["Manage your own page well first.", "Offer one business a one-week trial plan.", "Agree on what you will post and who approves it.", "Ask to be added as a manager instead of taking the password.", "Report monthly on messages and orders received."],
+        customers: "Look for good businesses with pages that have not posted in weeks. Show them a sample post using their own product.",
+        mistakes: ["Promising a number of sales.", "Posting without the owner's approval.", "Mixing up one client's account with another's."],
+        grow: "Add simple design and short video to your package and charge for them separately.",
+        watch: "Never ask for or keep the owner's banking details or one-time codes.",
+        links: [["WhatsApp Business", "https://business.whatsapp.com"]] }),
+      guide("Selling what you know", "Turn your knowledge into an e-book, template or class and sell it many times.", {
+        how: "You make the product once and sell copies. Buyers pay through a selling platform or bank transfer and receive a file or join a class. It only sells if it solves a problem people really have.",
+        example: "A tailor writes a short guide with photos on cutting a simple gown. She shows one free tip in a video and sells the full guide.",
+        need: "Real knowledge of the subject, clear writing or teaching, and a way to deliver and collect payment.",
+        steps: ["Ask ten people what they struggle with.", "Outline the answer in a few short chapters.", "Make it and let three people test it.", "Fix confusing parts.", "Set a price and explain honestly what the buyer will get."],
+        customers: "Teach a small part for free in videos or posts, then point to the full product.",
+        mistakes: ["Making a long product before asking if anyone wants it.", "Copying another person's book or course.", "Promising income or results you cannot control."],
+        grow: "Add a second product for the same buyers, such as a template or a live class.",
+        watch: "Check the platform's fees and payout rules before you upload.",
+        links: [["Selar", "https://selar.com"]] }),
+    ] },
+  },
+  offline: {
+    label: "Make Money Offline", icon: "tag", color: C.clay, title: "Make money offline", noPosts: true,
+    lead: "These are businesses you do around you. Start small, write down every naira in and out, and grow from profit. Your profit is not the money in your hand: first remove what it cost you.",
+    groups: { "Explanations": [
+      guide("Food and snacks", "Make or resell food people buy every day.", {
+        how: "You buy ingredients, prepare food and sell at a price higher than your total cost. Total cost includes ingredients, gas or charcoal, oil, packaging, transport and anything that spoils.",
+        example: "Say ingredients, gas and packs cost ₦6,000 and you sell 100 pieces at ₦100. You collect ₦10,000, so profit is ₦4,000. If you sell only 60, you collect ₦6,000 and make nothing.",
+        need: "Cooking skill, clean tools, clean water, a busy spot and small starting money.",
+        steps: ["Watch what sells near you, at what time and price.", "Cook at home and ask people to taste.", "Work out the cost of each item.", "Start with a small batch.", "Write down sales daily and increase only when you sell out."],
+        customers: "Sell near schools, bus stops, offices or building sites. Keep the same time and taste so people return. Take orders for parties.",
+        mistakes: ["Spending the capital together with the profit.", "Giving too much on credit.", "Changing quality to save money."],
+        grow: "Add drinks or one more item, take bulk orders, then train a helper.",
+        watch: "Keep food clean and ask your local authority what permit or health check you need." }),
+      guide("POS business", "Customers withdraw or send money through you and pay a charge.", {
+        how: "A licensed provider gives you a terminal or app. When a customer withdraws, money enters your agent account and you hand them cash. You earn from the charge or commission, minus the provider's fees.\n\nYou need two kinds of money: cash at hand and balance in your account. If either finishes, you lose customers.",
+        example: "Say after provider fees you keep ₦80 on average per transaction and do 40 in a day. That is ₦3,200 before rent, transport and power.",
+        need: "A safe location with many people, starting cash, valid ID and registration with a licensed provider. Ask what business registration is required.",
+        steps: ["Count how many agents are already at your location.", "Compare providers' fees, settlement time and support.", "Register and get your terminal.", "Record every transaction in a book.", "Confirm money has entered your account before giving cash."],
+        customers: "Open early, be polite, keep cash available and display your charges clearly.",
+        mistakes: ["Trusting a screenshot or SMS without checking your balance.", "Mixing business cash with house money.", "Keeping plenty of cash in one place."],
+        grow: "Add airtime, data and bill payment, or a phone accessories table.",
+        watch: "Fake alerts and robbery are real risks. Read the current rules for agents before you start, because they change." }),
+      guide("Buying and reselling", "Buy in bulk at a lower price and sell in small quantity at a higher price.", {
+        how: "Your gain is the selling price minus the buying price, transport, rent and damaged goods. Fast-moving items with small profit can earn more than slow items with big profit.",
+        example: "You buy 20 chargers at ₦1,500 each (₦30,000) and pay ₦2,000 transport. Selling all at ₦2,500 brings ₦50,000, so profit is ₦18,000. Two faulty ones would reduce it to ₦13,000.",
+        need: "Starting money, a supplier and knowledge of what people ask for.",
+        steps: ["Ask at least ten likely buyers what they need.", "Compare three suppliers.", "Buy a small quantity and test the goods.", "Price with all costs included.", "Restock what moves fast and stop what does not."],
+        customers: "Sell from a table or shop, on WhatsApp Status and to people in offices and hostels.",
+        mistakes: ["Buying plenty of something because it looks nice.", "Not writing down stock.", "Selling fake goods."],
+        grow: "Supply smaller sellers once you buy enough to get a better price.",
+        watch: "Never buy used phones or other items without proof of ownership." }),
+      guide("Laundry and cleaning", "People with little time pay you to wash, iron or clean.", {
+        how: "You charge per item, per basket or per room. Your costs are soap, water, power and transport. Good work and returning things on time bring repeat customers.",
+        example: "Say a weekly basket is ₦4,000 and costs ₦1,000 to do. Five regular customers leave ₦15,000 a week for your work.",
+        need: "Buckets or a machine, an iron, detergent, a place to dry and a way to mark each customer's items.",
+        steps: ["Practise on different fabrics.", "Make a simple price list.", "Count and check items together with the customer.", "Label each bundle.", "Return on the agreed day."],
+        customers: "Students, young workers and busy families. Leave your number with neighbours and hostel managers.",
+        mistakes: ["Mixing colours.", "Not noting damage that was there before.", "Promising same-day work in the rainy season."],
+        grow: "Offer pick-up and delivery, or office and after-building cleaning.",
+        watch: "Collect part payment for big jobs." }),
+      guide("Tailoring, hair and barbing", "Learn a hand skill and charge for your work.", {
+        how: "You first learn under someone as an apprentice or at a training centre. After that you earn per job. Your reputation is your advertisement.",
+        example: "A new hair stylist braids at home for neighbours, takes photos with permission and gets new clients from those photos.",
+        need: "Training, tools, patience and somewhere to work.",
+        steps: ["Choose a skill you enjoy.", "Find a good trainer and agree on fees and duration in writing.", "Practise on family first.", "Set prices for each style or job.", "Keep a book of appointments."],
+        customers: "Photos of real work, referrals and festive seasons. Give each customer your number.",
+        mistakes: ["Opening a shop before the skill is good.", "Taking more jobs than you can finish.", "Using the customer's deposit for other things."],
+        grow: "Train apprentices, sell related items or take uniform and group orders.",
+        watch: "Keep tools clean, especially clippers and combs." }),
+      guide("Home lessons", "Teach children or adults a subject or skill you know well.", {
+        how: "Parents or learners pay per week or month. You plan lessons, teach and show progress.",
+        example: "You teach two children Maths three times a week. Their scores improve and their parents recommend you to another family.",
+        need: "Good knowledge of the subject, patience and a safe, open place to teach.",
+        steps: ["Choose the class level you can teach well.", "Prepare a short test to find weak areas.", "Plan each lesson.", "Agree on days, fee and payment date.", "Give parents a simple monthly report."],
+        customers: "Tell neighbours, teachers you know and parents' groups.",
+        mistakes: ["Coming late.", "Doing the child's homework instead of teaching.", "Not preparing."],
+        grow: "Teach small groups or start holiday classes.",
+        watch: "Teach children only where a parent or guardian can see and knows the arrangement." }),
+      guide("Small poultry", "Raise chickens for meat or eggs.", {
+        how: "You buy day-old or young birds, feed and protect them, then sell. Feed is usually the biggest cost, and disease can wipe out a flock.",
+        example: "Before buying birds, add the cost of birds, feed until sale, drugs and housing. Compare that with today's selling price, and assume some birds may die.",
+        need: "Space, clean water, money for feed until sale and advice from someone experienced or a vet.",
+        steps: ["Visit a working poultry farm.", "Write the full budget.", "Prepare a clean, dry pen.", "Start with a small number.", "Follow the vaccination advice of a vet."],
+        customers: "Line up buyers early: food sellers, households and festive season orders.",
+        mistakes: ["Running out of feed money.", "Overcrowding.", "Letting visitors bring disease into the pen."],
+        grow: "Raise the number after a successful first batch.",
+        watch: "Check that your area and landlord allow it." }),
+    ] },
+  },
+  market: {
+    label: "Buying and Selling", icon: "tag", color: C.clay, title: "Buying and selling",
+    lead: "Where to sell, how it works and how not to lose money.",
+    groups: { "Explanations": [
+      guide("Selling on classified sites", "Post a photo and price, then buyers contact you.", {
+        how: "The site only shows your advert. You and the buyer agree on price, place and delivery yourselves, so you must be careful.",
+        example: "You list a used phone with clear photos, say the screen has a small scratch and state a fair price. An honest advert saves arguments at the meeting.",
+        need: "The item, clear photos, proof it is yours and an honest description.",
+        steps: ["Check prices of similar items.", "Take photos in good light.", "Write brand, condition and any fault.", "Meet in a safe public place.", "Confirm payment in your bank app before handing over."],
+        customers: "Reply quickly and lower your price if nobody asks after some days.",
+        mistakes: ["Hiding faults.", "Sending goods before payment.", "Sharing your home address too early."],
+        grow: "Keep a record of what sells and source more of it.",
+        watch: "A screenshot is not proof of payment. Do not click a \"payment link\" a buyer sends to you.",
+        links: [["Jiji", "https://jiji.ng"], ["Facebook Marketplace", "https://www.facebook.com/marketplace"]] }),
+      guide("Selling on online stores", "Open a seller account and list products in a big online shop.", {
+        how: "Buyers order on the store. The store takes commission or fees, has rules for packaging, delivery and returns, and pays you on its own schedule.",
+        example: "If an item costs you ₦5,000, packaging is ₦300 and fees are ₦900, selling at ₦6,000 leaves you losing ₦200. Count the fees before you set the price.",
+        need: "Stock, packaging, a bank account and the documents the store asks for.",
+        steps: ["Read the seller fees and return rules.", "Register as a seller.", "List products with correct photos and details.", "Pack orders well.", "Deliver on time and answer complaints."],
+        customers: "Good ratings bring more orders, so describe products truthfully.",
+        mistakes: ["Listing items you do not have.", "Ignoring returns.", "Pricing without fees."],
+        grow: "Focus on the products with fewest returns.",
+        watch: "Deal only through the official seller pages.",
+        links: [["Jumia", "https://www.jumia.com.ng"], ["Konga", "https://www.konga.com"]] }),
+      guide("Importing to resell", "Buy goods from abroad and sell them here.", {
+        how: "You order from an overseas website or supplier. Your true cost is item price, shipping, customs or agent charges and the exchange rate on the day you pay.",
+        example: "An item that looks like ₦1,000 on screen may reach you at ₦2,200 after shipping and charges. Work from the second figure.",
+        need: "Money you can leave tied down for weeks, a way to pay and a delivery address or shipping agent.",
+        steps: ["Ask buyers before you order.", "Calculate the full landed cost.", "Check seller ratings and reviews with photos.", "Order a sample.", "Take orders while the next batch is on the way."],
+        customers: "Show real photos of goods you have received, not only the seller's pictures.",
+        mistakes: ["Using borrowed money for a first order.", "Importing items that are restricted.", "Promising delivery dates you cannot control."],
+        grow: "Stick with one reliable supplier and one type of product.",
+        watch: "Never pay a stranger outside the website's protected payment.",
+        links: [["AliExpress", "https://www.aliexpress.com"], ["Temu", "https://www.temu.com"]] }),
+    ] },
+  },
+  platforms: {
+    label: "Best Platforms", icon: "grid", color: C.forest, title: "Best platforms for each activity",
+    lead: "Choose by what you want to do. Fees and country support change, so check before joining.",
+    groups: { "Explanations": [
+      guide("To learn a skill", "Online classes, some free and some paid.", {
+        how: "You watch or read lessons, then practise. freeCodeCamp teaches coding, Coursera has courses from universities and companies, and ALX Africa runs career programmes. A certificate helps, but work you can show matters more.",
+        example: "You learn basic web design and build a one-page site for a friend's shop. That page becomes your first sample.",
+        need: "A phone or computer, data and regular study time. Coding is much easier on a computer.",
+        steps: ["Pick one skill.", "Choose one course and check the cost.", "Study at fixed times.", "Practise after every lesson.", "Build something real."],
+        mistakes: ["Collecting many courses and finishing none.", "Watching without practising."],
+        grow: "Join a study group and share your work for comments.",
+        watch: "Read what is free and what is paid before you enter card details.",
+        links: [["freeCodeCamp", "https://www.freecodecamp.org"], ["Coursera", "https://www.coursera.org"], ["ALX Africa", "https://www.alxafrica.com"]] }),
+      guide("To find a job", "Sites where employers post openings.", {
+        how: "You create a profile or CV and apply. Employers choose who to interview. Jobberman lists jobs in Nigeria; LinkedIn also helps you meet people in your field.",
+        example: "You apply for a front desk job with a one-page CV that shows your customer service experience first.",
+        need: "A clear CV, an email address you check often and a working phone number.",
+        steps: ["Write a short CV.", "Complete your profile.", "Read each job's requirements.", "Change your CV to match.", "Prepare answers before interviews."],
+        mistakes: ["Sending one CV everywhere.", "Spelling errors.", "Not checking email."],
+        grow: "Keep learning while you apply, and tell people you trust what job you want.",
+        watch: "Do not pay for a job offer or interview, and be careful with interviews at strange places.",
+        links: [["Jobberman", "https://www.jobberman.com"], ["LinkedIn", "https://www.linkedin.com/jobs"]] }),
+      guide("To collect payments", "Let customers pay your business by card or transfer.", {
+        how: "You open a business account with a payment company, verify who you are and share a payment link or add it to your website. The company charges a fee on payments and then settles money to your bank.",
+        example: "You send a buyer a link for ₦10,000. They pay, you see it on your dashboard and you send the goods.",
+        need: "Valid ID, a bank account and any business documents requested.",
+        steps: ["Compare fees and settlement time.", "Create the account.", "Complete verification.", "Test with a small payment.", "Check your dashboard before delivering."],
+        mistakes: ["Trusting a customer's screenshot.", "Using a weak password."],
+        grow: "Keep records of every sale for your accounts.",
+        watch: "Never share your password or OTP with anyone claiming to be support.",
+        links: [["Paystack", "https://paystack.com"], ["Flutterwave", "https://flutterwave.com"]] }),
+    ] },
+  },
+  news: {
+    label: "News and Updates", icon: "doc", color: C.clay, title: "News and updates",
+    lead: "Our latest posts appear first, followed by news sources.",
+    groups: {
+      "Explanations": [
+        guide("How to know if news is true", "Check before you share.", {
+          how: "False news is made to make you angry, afraid or excited, so that you share it before thinking. Old photos and videos are often posted again as if they happened today.",
+          example: "A message says the government is giving free money and asks you to click a link and share to five groups. The rush and the sharing rule are warning signs.",
+          need: "A few minutes and a search engine.",
+          steps: ["Find who first reported it.", "Check the date.", "Search known news sites for the same story.", "Check the official page of the person or office named.", "If you cannot confirm it, do not share."],
+          watch: "Do not enter your details on a link from a forwarded message." }),
+      ],
+      "News sources": [
+        ["BBC News Africa", "News from across the continent.", "https://www.bbc.com/news/world/africa"],
+        ["Premium Times", "Nigerian news and investigations.", "https://www.premiumtimesng.com"],
+        ["Punch", "Daily Nigerian news.", "https://punchng.com"],
+        ["TechCabal", "African technology and business.", "https://techcabal.com"],
+      ],
+    },
+  },
+  airdrops: {
+    label: "Airdrops & Giveaways", icon: "gift", color: C.forest, title: "Airdrops and giveaways",
+    lead: "Opportunities we post, with simple explanations.",
+    warning: "Never share your wallet seed phrase, private key, password or OTP. Do not pay a \"fee\" to claim a prize. Many airdrops and giveaways are scams, and rewards are never guaranteed.",
+    groups: { "Explanations": [
+      guide("What is an airdrop?", "A crypto project gives out free tokens to get people to notice or use it.", {
+        how: "A project may reward people who used its app early, completed tasks or hold a certain token. The project alone decides who qualifies and when. Tokens can be worth very little or nothing.\n\nA wallet is the app that holds your crypto. The seed phrase is the list of words that controls it. Anyone who has those words can take everything.",
+        example: "A new app announces that early users will get its token. You use the app for months. The amount you receive, if any, is only known when they share it.",
+        need: "A separate wallet with no savings in it, time, and care.",
+        steps: ["Find the project's official website and social pages.", "Read the rules and dates.", "Use a separate wallet.", "Do not approve requests you do not understand.", "Never send money to receive the airdrop."],
+        mistakes: ["Clicking links in direct messages.", "Using your main wallet.", "Spending money you need on tasks."],
+        watch: "Fake websites copy real projects and can empty a wallet when you approve a request.",
+        links: [["Airdrops.io", "https://airdrops.io"], ["CoinMarketCap", "https://coinmarketcap.com"]] }),
+      guide("How giveaways work", "A person or company gives prizes to promote something.", {
+        how: "The host states what to do, when it closes and how winners are picked. Far more people enter than win.",
+        example: "A shop asks followers to comment for a chance to win a gift, and announces the winner on the same page.",
+        need: "Only the details the official page truly needs.",
+        steps: ["Check the page is the official one.", "Read the rules and closing date.", "Enter as the rules say.", "Verify any winner message on the official page."],
+        mistakes: ["Posting your phone number or account number in public comments."],
+        watch: "If you must pay before collecting a prize, treat it as a scam." }),
+    ] },
+  },
+  sports: {
+    label: "Sports Updates", icon: "ball", color: C.clay, title: "Sports updates",
+    lead: "Our latest posts, plus places for live scores and stories.",
+    groups: { "Scores and news": [
+      ["BBC Sport", "Football and other sports.", "https://www.bbc.com/sport"],
+      ["Goal", "Football news and transfers.", "https://www.goal.com"],
+      ["FlashScore", "Live scores.", "https://www.flashscore.com"],
+      ["CAF Online", "African football.", "https://www.cafonline.com"],
+    ] },
+  },
+  safety: {
+    label: "Avoid Scams", icon: "lock", color: C.forest, title: "When someone shouts \"make money\"", noPosts: true,
+    lead: "Before you join anything, ask: who is paying, and what are they paying for? If there is no clear answer, stay away.",
+    groups: { "Explanations": [
+      guide("\"Invest and get double\"", "A promise of big, fixed profit in a short time.", {
+        how: "In many of these schemes there is no real business. Money from new members is used to pay older members, so early payments look like proof. When new people stop joining, payment stops and most people lose.",
+        example: "A group says pay ₦10,000 today and collect ₦20,000 next week. Your friend is paid once, puts in more, then the group disappears.",
+        need: "Nothing. You do not need to join.",
+        steps: ["Ask exactly where the profit comes from.", "Check whether the company is licensed to take investments.", "Refuse to be rushed.", "Talk to someone who has no money in it."],
+        watch: "A friend being paid once does not prove it is safe." }),
+      guide("\"Pay a fee to start earning\"", "They ask for registration or activation money before any work.", {
+        how: "The organisers often make their money from the fees of people who join. The \"tasks\" are only there to make it look like work. When you try to withdraw, they ask for another fee.",
+        example: "You pay to unlock tasks, your screen shows earnings, then you are asked to pay \"tax\" before you can withdraw.",
+        need: "Caution.",
+        steps: ["Ask what product or service is sold, and to whom.", "Search the name with the word \"scam\".", "Refuse repeated fees.", "If you have started, stop sending money at once."],
+        watch: "If you already sent money, contact your bank quickly and keep your evidence." }),
+      guide("Fake alerts and OTP theft", "Thieves pretend to have paid you, or pretend to be your bank.", {
+        how: "A fake alert is a false message that looks like a payment. In OTP theft, someone calls and asks for the code sent to your phone. That code lets them into your account.",
+        example: "A caller says your account will be blocked unless you read out a code. A real bank will not ask you for it.",
+        need: "Your bank app and calm.",
+        steps: ["Check your balance, not the message.", "End calls that ask for codes or PINs.", "Call your bank using the number on your card or its official website.", "Use a different password for each important account."],
+        watch: "Being rushed is the biggest warning sign." }),
+    ] },
+  },
+};
+
+const toItem = (key, entry) => {
+  const e = Array.isArray(entry) ? { title: entry[0], body: entry[1], link: entry[2] } : entry;
+  return { id: key + ":" + e.title, category: key, ...e };
+};
+
+const ALL_CARDS = Object.entries(SECTIONS).flatMap(([key, s]) =>
+  Object.values(s.groups).flat().map(entry => toItem(key, entry)));
+
+// Everything written in an explanation, used by Share, Listen and Search.
+// Optional chaining keeps items saved by an older version working.
+const guideText = g => g ? [
+  "How it works: " + g.how, "Example: " + g.example, "What you need: " + g.need,
+  "How to start:\n" + g.steps.map((s, i) => (i + 1) + ". " + s).join("\n"),
+  g.customers && "How to get customers: " + g.customers,
+  g.mistakes?.length && "Common mistakes:\n" + g.mistakes.join("\n"),
+  g.grow && "How to grow: " + g.grow,
+  "Watch out: " + g.watch,
+  ...(g.links || []).map(([name, url]) => name + ": " + url),
+].filter(Boolean).join("\n\n") : "";
+
+const DONE_KEY = "xcoira_steps_v1";
+function readDone() {
+  try { return JSON.parse(localStorage.getItem(DONE_KEY)) || {}; } catch (e) { return {}; }
+}
+
+// Read-aloud, using the voice built into the phone or computer.
+function ListenButton({ text }) {
+  const [talking, setTalking] = useState(false);
+  const mine = React.useRef(false);
+  React.useEffect(() => () => { if (mine.current) window.speechSynthesis.cancel(); }, []);
+  if (!window.speechSynthesis) return null;
+  function toggle() {
+    window.speechSynthesis.cancel();
+    if (talking) { setTalking(false); return; }
+    // Short pieces, because some browsers stop long speech part-way.
+    const parts = text.split(/\n+|(?<=[.!?]) /).filter(Boolean);
+    parts.forEach((part, i) => {
+      const u = new SpeechSynthesisUtterance(part);
+      u.onerror = () => setTalking(false);
+      if (i === parts.length - 1) u.onend = () => setTalking(false);
+      window.speechSynthesis.speak(u);
+    });
+    mine.current = true;
+    setTalking(true);
+  }
+  return <button onClick={toggle} style={smallButton}>{talking ? "Stop" : "Listen"}</button>;
+}
+
+function Explanation({ item }) {
+  const g = item.guide;
+  const [done, setDone] = useState(() => readDone()[item.id] || []);
+  const text = item.title + ".\n" + item.body + "\n" + guideText(g);
+  const minutes = Math.max(1, Math.round(text.split(/\s+/).length / 180));
+
+  function tick(step) {
+    const next = done.includes(step) ? done.filter(s => s !== step) : [...done, step];
+    setDone(next);
+    try { localStorage.setItem(DONE_KEY, JSON.stringify({ ...readDone(), [item.id]: next })); } catch (e) {}
+  }
+
+  const part = (title, content) => content ? (
+    <div style={{ marginTop: 14 }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700, color: C.forest, marginBottom: 4 }}>{title}</div>
+      <div style={{ fontSize: 13.5, color: C.ink, lineHeight: 1.65, whiteSpace: "pre-line" }}>{content}</div>
+    </div>
+  ) : null;
+
+  return (
+    <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 10 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 10 }}>
+        <span style={{ fontSize: 11.5, color: C.inkSoft }}>{minutes} min read</span>
+        <ListenButton text={text} />
+      </div>
+      {part("How it works", g.how)}
+      {part("Example", g.example)}
+      {part("What you need", g.need)}
+      <div style={{ marginTop: 14 }}>
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: C.forest, marginBottom: 4 }}>
+          How to start ({done.length} of {g.steps.length} done)
+        </div>
+        {g.steps.map(step => (
+          <label key={step} style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13.5, lineHeight: 1.55, padding: "4px 0", cursor: "pointer", color: done.includes(step) ? C.inkSoft : C.ink }}>
+            <input type="checkbox" checked={done.includes(step)} onChange={() => tick(step)} style={{ marginTop: 4, accentColor: C.forest }} />
+            <span>{step}</span>
+          </label>
+        ))}
+      </div>
+      {part("How to get customers", g.customers)}
+      {g.mistakes?.length > 0 && part("Common mistakes", g.mistakes.map(m => "• " + m).join("\n"))}
+      {part("How to grow", g.grow)}
+      <div style={{ background: "#FFF4DF", border: `1px solid ${C.gold}`, borderRadius: 10, padding: "0 12px 10px", marginTop: 14 }}>
+        {part("Watch out", g.watch)}
+      </div>
+      {g.links?.length > 0 && (
+        <div style={{ marginTop: 14, fontSize: 13.5 }}>
+          {g.links.map(([name, url]) => (
+            <a key={url} href={url} target="_blank" rel="noopener noreferrer" style={{ color: C.clay, fontWeight: 700, marginRight: 14, display: "inline-block" }}>{name}</a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- GOOGLE ADS ----------
+// After AdSense approves your site, put your two numbers here.
+// Until then no ad and no empty box is shown.
+const ADSENSE_CLIENT = "ca-pub-9292877059801824";
+const ADSENSE_SLOT = "";     // the number of the "Display ad" unit you create
+
+function AdBanner() {
+  const ref = React.useRef(null);
+  const on = ADSENSE_CLIENT && ADSENSE_SLOT;
+  React.useEffect(() => {
+    if (!on || !ref.current || ref.current.getAttribute("data-adsbygoogle-status")) return;
+    if (!document.querySelector('script[src*="adsbygoogle.js"]')) {
+      const s = document.createElement("script");
+      s.async = true;
+      s.crossOrigin = "anonymous";
+      s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + ADSENSE_CLIENT;
+      document.head.appendChild(s);
+    }
+    try { (window.adsbygoogle = window.adsbygoogle || []).push({}); } catch (e) { /* ad blocked */ }
+  }, [on]);
+  if (!on) return null;
+  return (
+    <div style={{ margin: "14px 0", textAlign: "center" }}>
+      <div style={{ fontSize: 10, color: C.inkSoft, marginBottom: 4 }}>Advertisement</div>
+      <ins ref={ref} className="adsbygoogle" style={{ display: "block", minHeight: 100 }}
+        data-ad-client={ADSENSE_CLIENT} data-ad-slot={ADSENSE_SLOT}
+        data-ad-format="auto" data-full-width-responsive="true" />
+    </div>
+  );
+}
+
+// ---------- TOOLS AND PAGES ----------
+function CalculatorPage({ onBack }) {
+  const [v, setV] = useState({ cost: "", price: "", qty: "", other: "" });
+  const n = key => Number(v[key]) || 0;
+  const sales = n("price") * n("qty");
+  const spent = n("cost") * n("qty") + n("other");
+  const profit = sales - spent;
+  const unit = n("price") - n("cost");
+  const fields = [["cost", "Cost of one item (₦)"], ["price", "Selling price of one item (₦)"], ["qty", "Number of items"], ["other", "Other costs: transport, rent, data (₦)"]];
+  return (
+    <div>
+      <TopBar title="Profit Calculator" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        <div style={noteStyle}>Check if a business will make money before you spend.</div>
+        {fields.map(([key, label]) => (
+          <React.Fragment key={key}>
+            <label style={{ fontSize: 11, color: C.inkSoft }}>{label}</label>
+            <input aria-label={label} value={v[key]} inputMode="numeric" style={{ ...inputStyle, marginTop: 4 }}
+              onChange={e => setV({ ...v, [key]: e.target.value.replace(/[^0-9]/g, "").slice(0, 10) })} />
+          </React.Fragment>
+        ))}
+        <div style={recordRowStyle()}>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}><span>Total sales</span><b>{fmt(sales)}</b></div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13, marginTop: 8 }}><span>Total cost</span><b>{fmt(spent)}</b></div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 16, marginTop: 12, color: profit < 0 ? "#B8392A" : C.forest }}>
+            <span>{profit < 0 ? "Loss" : "Profit"}</span><b>{fmt(Math.abs(profit))}</b>
+          </div>
+        </div>
+        {unit > 0 && n("other") > 0 && <div style={noteStyle}>Sell at least {Math.ceil(n("other") / unit)} items to cover your costs.</div>}
+      </div>
+    </div>
+  );
+}
+
+function PrivacyPage({ onBack }) {
+  const parts = [
+    ["What we collect", "When you create an account we keep your phone number and email, and any name you add. Orders keep the game ID you enter. Airtime sales keep the sending number and the bank details you give us so we can pay you."],
+    ["Where it is kept", "Account and order records are stored with our database provider, Supabase. Saved items and ticked steps stay in your own browser."],
+    ["Advertising and cookies", "We may show ads from Google AdSense. Third-party vendors, including Google, use cookies to serve ads based on your earlier visits to this site or other sites. You can turn off personalised ads at adssettings.google.com."],
+    ["Links to other sites", "Other websites have their own privacy rules."],
+    ["Contact us", "To ask about your information or ask for it to be deleted, email leyx002@gmail.com or call 0902 047 6228."],
+  ];
+  return (
+    <div>
+      <TopBar title="Privacy Policy" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        {parts.map(([title, body]) => (
+          <div key={title} style={{ marginBottom: 18 }}>
+            <div style={{ fontFamily: "Georgia, serif", fontSize: 15, marginBottom: 5 }}>{title}</div>
+            <div style={{ fontSize: 13, color: C.inkSoft, lineHeight: 1.6 }}>{body}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const isLinkable = s => !!s && (["privacy", "about", "calculator", "saved"].includes(s) ||
+  (s.startsWith("sec:") && Object.prototype.hasOwnProperty.call(SECTIONS, s.slice(4))));
+const screenFromHash = () => { const h = window.location.hash.slice(1); return isLinkable(h) ? h : null; };
+
+const safeLink = u => (/^https?:\/\//i.test(u || "") ? u : "");
+
+// Saved items live in this browser only.
+const SAVED_KEY = "xcoira_saved_v1";
+function readSaved() {
+  try { const v = JSON.parse(localStorage.getItem(SAVED_KEY)); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function writeSaved(list) {
+  try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); } catch (e) {}
+}
+
+const mapPost = r => ({ id: "post:" + r.id, rowId: r.id, category: r.category, title: r.title, body: r.body, link: r.link, at: r.created_at });
+
+function usePosts(category, limit) {
+  const [state, setState] = useState({ loading: true, error: false, posts: [] });
+  const [version, setVersion] = useState(0);
+  React.useEffect(() => {
+    let live = true;
+    let q = sb.from("posts").select("*").order("created_at", { ascending: false }).limit(limit);
+    if (category) q = q.eq("category", category);
+    q.then(({ data, error }) => {
+      if (live) setState({ loading: false, error: !!error, posts: (data || []).map(mapPost) });
+    });
+    return () => { live = false; };
+  }, [category, limit, version]);
+  return { ...state, reload: () => setVersion(v => v + 1) };
+}
+
+const headingStyle = { fontFamily: "Georgia, serif", fontSize: 15, color: C.ink, margin: "14px 2px 10px" };
+const noteStyle = { fontSize: 12.5, color: C.inkSoft, lineHeight: 1.55, margin: "0 2px 12px" };
+const smallButton = {
+  background: C.cream, border: `1px solid ${C.line}`, borderRadius: 8, padding: "6px 12px",
+  fontSize: 12, fontWeight: 600, color: C.forest, cursor: "pointer", textDecoration: "none",
+};
+
+function ItemCard({ item, onChanged }) {
+  const [saved, setSaved] = useState(() => readSaved().some(x => x.id === item.id));
+  const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState(false);
+  const url = safeLink(item.link);
+  const section = SECTIONS[item.category];
+
+  function toggleSave() {
+    const rest = readSaved().filter(x => x.id !== item.id);
+    writeSaved(saved ? rest : [item, ...rest]);
+    setSaved(!saved);
+    if (onChanged) onChanged();
+  }
+
+  async function share() {
+    const page = /^https?:/.test(window.location.protocol) ? window.location.origin + window.location.pathname + "#sec:" + item.category : "";
+    const text = [item.title, item.body, guideText(item.guide), url, page && "Read on Xcoira: " + page].filter(Boolean).join("\n\n");
+    try {
+      if (navigator.share) { await navigator.share({ title: item.title, text }); return; }
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch (e) { /* user closed the share sheet */ }
+  }
+
+  return (
+    <div style={recordRowStyle()}>
+      <div style={{ fontFamily: "Georgia, serif", fontSize: 15, color: C.ink, marginBottom: 5 }}>{item.title}</div>
+      <div style={{ fontSize: 12.5, color: C.inkSoft, lineHeight: 1.55, whiteSpace: "pre-line", overflowWrap: "anywhere" }}>{item.body}</div>
+      {item.guide && open && <Explanation item={item} />}
+      {item.at && (
+        <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 6 }}>{section ? section.label + " · " : ""}{fmtWhen(item.at)}</div>
+      )}
+      <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+        {item.guide && <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ ...smallButton, background: C.forest, color: C.cream }}>{open ? "Close" : "Read explanation"}</button>}
+        {url && <a href={url} target="_blank" rel="noopener noreferrer" style={{ ...smallButton, background: C.forest, color: C.cream }}>Open &rsaquo;</a>}
+        <button onClick={toggleSave} aria-pressed={saved} style={smallButton}>{saved ? "Saved ✓" : "Save"}</button>
+        <button onClick={share} style={smallButton}>{copied ? "Copied" : "Share"}</button>
+      </div>
+    </div>
+  );
+}
+
+function PostList({ state, emptyText }) {
+  if (state.loading) return <div style={noteStyle}>Loading updates&hellip;</div>;
+  if (state.error) return (
+    <div style={noteStyle}>Updates can&#x2019;t be loaded right now. <button onClick={state.reload} style={smallButton}>Try again</button></div>
+  );
+  if (!state.posts.length) return <div style={noteStyle}>{emptyText}</div>;
+  return state.posts.map(p => <ItemCard key={p.id} item={p} />);
+}
+
+// Home block: search, the six categories and the latest posts.
+function Opportunities({ onNav }) {
+  const [query, setQuery] = useState("");
+  const recent = usePosts(null, 50);
+  const q = query.trim().toLowerCase();
+  const results = q
+    ? [...recent.posts, ...ALL_CARDS].filter(x => (x.title + " " + x.body + " " + guideText(x.guide) + " " + SECTIONS[x.category].title).toLowerCase().includes(q))
+    : [];
+
+  return (
+    <div style={{ padding: "0 14px" }}>
+      <div style={headingStyle}>Online Information and Opportunities</div>
+      <input value={query} onChange={e => setQuery(e.target.value)} type="search" aria-label="Search opportunities"
+        placeholder="Search jobs, platforms, airdrops..." style={{ ...inputStyle, marginBottom: 10 }} />
+      {q ? (
+        results.length ? results.map(x => <ItemCard key={x.id} item={x} />) : <div style={noteStyle}>Nothing found for &ldquo;{query.trim()}&rdquo;.</div>
+      ) : (
+        <React.Fragment>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {Object.entries(SECTIONS).map(([key, s]) => (
+              <button key={key} onClick={() => onNav("sec:" + key)} style={{
+                background: C.paper, border: `1px solid ${C.line}`, borderRadius: 14, padding: "11px 12px",
+                display: "flex", alignItems: "center", gap: 10, cursor: "pointer", textAlign: "left",
+              }}>
+                <IconBadge name={s.icon} size={36} iconSize={17} fg={s.color} />
+                <span style={{ fontSize: 13, fontWeight: 600, color: C.ink }}>{s.label}</span>
+              </button>
+            ))}
+          </div>
+          <button onClick={() => onNav("calculator")} style={{ ...smallButton, width: "100%", padding: "12px 0", marginTop: 10, borderRadius: 12 }}>Profit Calculator</button>
+          <AdBanner />
+          <div style={headingStyle}>Latest updates</div>
+          <PostList state={{ ...recent, posts: recent.posts.slice(0, 3) }} emptyText="No posts yet. Check back soon." />
+          <div style={{ textAlign: "center", margin: "4px 0 8px" }}>
+            <a href="#privacy" style={{ fontSize: 12, color: C.inkSoft }}>Privacy Policy</a>
+          </div>
+        </React.Fragment>
+      )}
+    </div>
+  );
+}
+
+function SectionPage({ id, onBack }) {
+  const s = SECTIONS[id];
+  const posts = usePosts(id, 30);
+  return (
+    <div>
+      <TopBar title={s.title} onBack={onBack} />
+      <div style={{ padding: 14 }}>
+        <div style={noteStyle}>{s.lead}</div>
+        {s.warning && (
+          <div style={{ background: "#FFF4DF", border: `1px solid ${C.gold}`, borderRadius: 12, padding: "12px 14px", fontSize: 12.5, lineHeight: 1.55, marginBottom: 12, color: C.ink }}>
+            {s.warning}
+          </div>
+        )}
+        {!s.noPosts && (
+          <React.Fragment>
+            <div style={headingStyle}>Updates</div>
+            <PostList state={posts} emptyText="No posts yet. Check back soon." />
+          </React.Fragment>
+        )}
+        {Object.entries(s.groups).map(([name, items]) => (
+          <React.Fragment key={name}>
+            <div style={headingStyle}>{name}</div>
+            {items.map(entry => toItem(id, entry)).map(item => <ItemCard key={item.id} item={item} />)}
+          </React.Fragment>
+        ))}
+        <AdBanner />
+      </div>
+    </div>
+  );
+}
+
+function SavedPage({ onBack }) {
+  const [items, setItems] = useState(readSaved);
+  return (
+    <div>
+      <TopBar title="Saved" onBack={onBack} />
+      <div style={{ padding: 14 }}>
+        {items.length
+          ? items.map(x => <ItemCard key={x.id} item={x} onChanged={() => setItems(readSaved())} />)
+          : <div style={{ ...noteStyle, textAlign: "center", paddingTop: 30 }}>Nothing saved yet. Tap Save on any item to keep it here.</div>}
+      </div>
+    </div>
+  );
+}
+
+// Admin only. The database rules in posts.sql enforce this too.
+function ManagePostsPage({ onBack }) {
+  const [category, setCategory] = useState("news");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [link, setLink] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const posts = usePosts(null, 50);
+  const linkOk = !link.trim() || safeLink(link.trim());
+  const canPublish = title.trim() && body.trim() && linkOk && !busy;
+
+  async function publish() {
+    if (!canPublish) return;
+    setBusy(true);
+    const { error } = await sb.from("posts").insert({ category, title: title.trim(), body: body.trim(), link: link.trim() || null });
+    setBusy(false);
+    if (error) { setMessage("Couldn't publish: " + error.message); return; }
+    setTitle(""); setBody(""); setLink("");
+    setMessage("Published.");
+    posts.reload();
+  }
+
+  async function remove(rowId) {
+    // Two taps, so a post isn't deleted by accident.
+    if (deleting !== rowId) { setDeleting(rowId); return; }
+    const { data, error } = await sb.from("posts").delete().eq("id", rowId).select();
+    setDeleting(null);
+    setMessage(error || !data || !data.length ? "Couldn't delete that post." : "Deleted.");
+    posts.reload();
+  }
+
+  return (
+    <div>
+      <TopBar title="Manage Posts" onBack={onBack} />
+      <div style={{ padding: 18 }}>
+        <label style={{ fontSize: 11, color: C.inkSoft }}>Category</label>
+        <select value={category} onChange={e => setCategory(e.target.value)} style={{ ...inputStyle, marginTop: 4, fontFamily: "inherit" }}>
+          {Object.entries(SECTIONS).filter(([, s]) => !s.noPosts).map(([key, s]) => <option key={key} value={key}>{s.title}</option>)}
+        </select>
+        <input value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="Title" style={inputStyle} />
+        <textarea value={body} onChange={e => setBody(e.target.value)} maxLength={3000} rows={5} placeholder="Details"
+          style={{ ...inputStyle, fontFamily: "inherit", resize: "vertical" }} />
+        <input value={link} onChange={e => setLink(e.target.value)} type="url" placeholder="Source link (https://...), optional" style={inputStyle} />
+        {!linkOk && <div style={{ ...noteStyle, color: "#B8392A" }}>The link must start with https:// or http://</div>}
+        <button onClick={publish} disabled={!canPublish} style={{
+          width: "100%", padding: "14px 0", borderRadius: 12, border: "none", fontSize: 15, fontWeight: 700,
+          background: canPublish ? C.forest : C.line, color: canPublish ? C.cream : C.inkSoft, cursor: canPublish ? "pointer" : "not-allowed",
+        }}>{busy ? "Publishing..." : "Publish"}</button>
+        {message && <div style={{ ...noteStyle, marginTop: 10, textAlign: "center" }}>{message}</div>}
+
+        <div style={headingStyle}>Published posts</div>
+        {posts.error && <div style={noteStyle}>Posts can&#x2019;t be loaded. Check that posts.sql has been run.</div>}
+        {!posts.loading && !posts.error && !posts.posts.length && <div style={noteStyle}>No posts yet.</div>}
+        {posts.posts.map(p => (
+          <div key={p.id} style={{ ...recordRowStyle(), display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, color: C.ink, overflowWrap: "anywhere" }}>{p.title}</div>
+              <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 3 }}>{SECTIONS[p.category].label}</div>
+            </div>
+            <button onClick={() => remove(p.rowId)} style={{ ...smallButton, color: "#B8392A" }}>{deleting === p.rowId ? "Tap again" : "Delete"}</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- APP ROOT ----------
+function Xcoira() {
+  const [store, setStore] = useState(() => defaultState());
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [authMode, setAuthMode] = useState("login");
+  const [tab, setTab] = useState("home");
+  const [screen, setScreen] = useState(screenFromHash);
+  const [activeGame, setActiveGame] = useState(null);
+  const [activePackage, setActivePackage] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const [payOrderId, setPayOrderId] = useState(null);
+  // Visitors browse freely; the login screen opens only when an account is needed.
+  const [showAuth, setShowAuth] = useState(false);
+  const afterLoginRef = React.useRef(null);
+
+  function askLogin(nextScreen = null) {
+    afterLoginRef.current = nextScreen;
+    setShowAuth(true);
+  }
+
+  async function finishLogin() {
+    await refreshFromServer();
+    if (!(await getCurrentSession())) return;
+    setShowAuth(false);
+    if (afterLoginRef.current) setScreen(afterLoginRef.current);
+    afterLoginRef.current = null;
+  }
+
+  // Reloads wallet/orders/notifications from the api layer and replaces
+  // local state with it. Called after login and after every action that
+  // changes data so the UI always reflects what's stored.
+  async function refreshFromServer() {
+    const session = await getCurrentSession();
+    if (!session) {
+      setStore(defaultState());
+      return;
+    }
+    const fresh = await fetchFullState(session.user.id);
+    if (fresh) setStore(fresh);
+  }
+
+  // On first load, restore an existing session (e.g. after a page
+  // refresh) instead of dropping back to the login screen.
+  React.useEffect(() => {
+    refreshFromServer().finally(() => setCheckingSession(false));
+  }, []);
+
+  // While logged in, poll every 20s so changes made elsewhere (another
+  // tab, TopMeDev, or later a real backend) show up without a re-login.
+  React.useEffect(() => {
+    if (!store.authed) return;
+    const interval = setInterval(refreshFromServer, 20000);
+    return () => clearInterval(interval);
+  }, [store.authed]);
+
+  React.useEffect(() => {
+    const want = isLinkable(screen) ? "#" + screen : "";
+    if (window.location.hash === want) return;
+    if (want) window.history.pushState(null, "", want);
+    else window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, [screen]);
+  React.useEffect(() => {
+    const onMove = () => { setShowAuth(false); setScreen(screenFromHash()); };
+    window.addEventListener("popstate", onMove);
+    window.addEventListener("hashchange", onMove);
+    return () => { window.removeEventListener("popstate", onMove); window.removeEventListener("hashchange", onMove); };
+  }, []);
+
+  const scrollRef = React.useRef(null);
+  React.useEffect(() => {
+    window.scrollTo(0, 0);
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [screen, tab]);
+
+  function showToast(msg) {
+    setToast(msg);
+    setTimeout(() => setToast(null), 2200);
+  }
+
+  function openGame(g) { setActiveGame(g); setScreen("game"); }
+  function selectPackage(pkg) {
+    if (!store.authed) { askLogin(); return; }   // returns to this game after login
+    setActivePackage(pkg);
+    setScreen("gameOrder");
+  }
+
+  // Every balance-changing action below goes through the api layer, then
+  // we re-pull fresh state. With a real backend this is what keeps users
+  // from setting their own balance (here they can \u2014 it is local).
+  const placingRef = React.useRef(false);
+
+  async function confirmGamePurchase(action, playerId, zoneId) {
+    if (placingRef.current) return;   // ignore double taps while an order is being placed
+    placingRef.current = true;
+    try {
+      const detail = zoneId ? `ID ${playerId} \u00b7 Zone ${zoneId}` : `ID ${playerId}`;
+      const { error, order } = await api.applyPurchase(store.userId, "game", activeGame.name, activePackage.label,
+        detail, activePackage.price, activePackage.id);
+      if (error) { showToast(error.message || "Purchase failed"); return; }
+      await refreshFromServer();
+      // Pop the bank details up over the order screen straight away.
+      if (order) setPayOrderId(order.id);
+      // Then alert your Telegram bot (manual execution once payment lands).
+      const sent = order ? await notifyTelegram("order", order.id) : false;
+      if (NOTIFY_ENABLED && !sent) {
+        showToast("Order saved, but we couldn't alert support \u2014 please message us after paying");
+      }
+    } finally {
+      placingRef.current = false;
+    }
+  }
+
+  // Closes the payment popup. If it was opened right after placing an
+  // order, leave the order screen and show the order in Purchase History.
+  function closePay() {
+    setPayOrderId(null);
+    if (screen === "gameOrder") {
+      setActiveGame(null);
+      setActivePackage(null);
+      setScreen("purchaseHistory");
+    }
+  }
+
+  // Customer taps "I've made the payment": alert you on Telegram.
+  async function claimPayment(orderId) {
+    const { error, order } = await api.markPaymentSent(store.userId, orderId);
+    if (error) { showToast(error.message || "Couldn't update order"); return; }
+    const sent = order ? await notifyTelegram("payment", order.id) : false;
+    await refreshFromServer();
+    showToast(NOTIFY_ENABLED && !sent
+      ? "Saved, but we couldn't alert support \u2014 please message us to confirm"
+      : "Thanks! We'll deliver once your payment is confirmed.");
+    setPayOrderId(null);
+    setActiveGame(null);
+    setActivePackage(null);
+    setScreen("purchaseHistory");
+  }
+
+  // Submits a sell-airtime claim as "Pending review" \u2014 does NOT touch
+  // the wallet. Airtime can't be verified from the browser, so it is
+  // never credited instantly; a trusted person/backend marks it Paid
+  // (locally: TopMeDev.payAirtime() in the console).
+  async function submitAirtimeSale(networkId, phone, amount, payout, bank) {
+    const network = AIRTIME_NETWORKS.find(n => n.id === networkId);
+    const { error, sale } = await api.submitAirtimeSale(store.userId, network.name, phone, amount, bank);
+    if (error) { showToast(error.message || "Couldn't submit \u2014 try again"); return false; }
+    const sent = sale ? await notifyTelegram("airtime", sale.id) : false;
+    await refreshFromServer();
+    if (NOTIFY_ENABLED && !sent) {
+      showToast("Request saved, but we couldn't reach support \u2014 please contact us to confirm");
+    }
+    return true;
+  }
+
+  function handleNav(to) {
+    if (to === "logout") { setConfirmingLogout(true); return; }
+    if (to === "login") { askLogin(); return; }
+    if (to === "airtime" && !store.authed) { askLogin("airtime"); return; }
+    setScreen(to);
+  }
+
+  if (checkingSession) {
+    return <Shell><div style={{ flex: 1 }} /></Shell>;
+  }
+
+  if (showAuth && !store.authed) {
+    return (
+      <Shell>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+          <Auth mode={authMode} setMode={setAuthMode} onLogin={finishLogin}
+            onClose={() => { afterLoginRef.current = null; setShowAuth(false); }} />
+        </div>
+      </Shell>
+    );
+  }
+
+  let body;
+  if (confirmingLogout) {
+    body = (
+      <div style={{ padding: 24 }}>
+        <TopBar title="Log out" onBack={() => setConfirmingLogout(false)} />
+        <div style={{ padding: "30px 4px", textAlign: "center" }}>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}>
+            <IconBadge name="power" size={52} iconSize={24} bg="#FBEAE7" fg="#B8392A" />
+          </div>
+          <div style={{ fontFamily: "Georgia, serif", fontSize: 17, color: C.ink, marginBottom: 22 }}>
+            Log out of Xcoira?
+          </div>
+          <button onClick={async () => { await signOutAccount(); setStore(defaultState()); setConfirmingLogout(false); setScreen(null); setTab("home"); }} style={{
+            width: "100%", padding: "14px 0", borderRadius: 12, border: "none",
+            background: "#B8392A", color: C.cream, fontSize: 15, fontWeight: 700, cursor: "pointer", marginBottom: 10,
+          }}>Log out</button>
+          <button onClick={() => setConfirmingLogout(false)} style={{
+            width: "100%", padding: "14px 0", borderRadius: 12, border: `1px solid ${C.line}`,
+            background: "none", color: C.ink, fontSize: 15, fontWeight: 600, cursor: "pointer",
+          }}>Cancel</button>
+        </div>
+      </div>
+    );
+  } else if (screen === "game") {
+    body = <GameDetail game={activeGame} onBack={() => setScreen(null)} onSelectPackage={selectPackage} />;
+  } else if (screen === "gameOrder") {
+    body = <GameOrder game={activeGame} pkg={activePackage}
+      onBack={() => setScreen("game")} onConfirm={confirmGamePurchase} />;
+  } else if (screen === "airtime") {
+    body = <SellAirtimePage onBack={() => setScreen(null)} onSubmit={submitAirtimeSale} />;
+  } else if (screen === "purchaseHistory") {
+    body = <RecordList title="Purchase History" icon="history" onBack={() => setScreen(null)}
+      rows={store.purchases} emptyText="No orders yet."
+      renderRow={r => (
+        <div key={r.id} style={recordRowStyle()}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 14, color: C.ink }}>{r.productName} &middot; {r.tierLabel}</span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: C.forest }}>{fmt(r.price)}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+            <span style={{ fontSize: 11.5, color: C.inkSoft }}>{r.detail}</span>
+            <span style={{ fontSize: 11.5, color: C.inkSoft }}>{fmtWhen(r.boughtAt)}</span>
+          </div>
+          {r.kind === "game" && r.status && (
+            <div style={{ marginTop: 4 }}>
+              <span style={{
+                fontSize: 11, fontWeight: 600,
+                color: r.status === "Delivered" ? C.forest : C.clay,
+              }}>{r.status}</span>
+              {r.status === "Awaiting payment" && (
+                <button onClick={() => setPayOrderId(r.id)} style={{
+                  marginLeft: 12, background: "none", border: "none", padding: 0, cursor: "pointer",
+                  fontSize: 11, fontWeight: 600, color: C.forest, textDecoration: "underline",
+                }}>Pay now</button>
+              )}
+            </div>
+          )}
+        </div>
+      )} />;
+  } else if (screen === "airtimeSaleRecord") {
+    body = <RecordList title="Airtime Sale Record" icon="doc" onBack={() => setScreen(null)}
+      rows={store.airtimeSales} emptyText="No airtime sales yet."
+      renderRow={r => (
+        <div key={r.id} style={recordRowStyle()}>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={{ fontSize: 14, color: C.ink }}>{r.network} &middot; {r.phone}</span>
+            <span style={{ fontSize: 14, fontWeight: 700, color: r.status === "Paid" ? C.forest : C.inkSoft }}>{fmt(r.payout)}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
+            <span style={{ fontSize: 11.5, color: C.inkSoft }}>{fmt(r.amount)} sold &middot; {fmtWhen(r.at)}</span>
+            <span style={{ fontSize: 11, color: r.status === "Paid" ? C.forest : C.clay, fontWeight: 600 }}>{r.status}</span>
+          </div>
+        </div>
+      )} />;
+  } else if (screen === "personal") {
+    body = <PersonalPage profile={store.profile} onBack={() => setScreen(null)}
+      onSave={async (profile) => {
+        // Phone is the login identifier, so it isn't editable here \u2014 only
+        // name/email get persisted.
+        const { error } = await api.updateProfile(store.userId, profile.name, profile.email);
+        if (error) { showToast(error.message || "Couldn't save"); return; }
+        await refreshFromServer();
+        showToast("Personal details saved");
+      }} />;
+  } else if (screen === "message") {
+    body = <MessagesPage notifications={store.notifications} onBack={() => setScreen(null)}
+      onMarkAllRead={async () => {
+        await api.markAllRead(store.userId);
+        await refreshFromServer();
+      }} />;
+  } else if (screen && screen.startsWith("sec:")) {
+    body = <SectionPage key={screen} id={screen.slice(4)} onBack={() => setScreen(null)} />;
+  } else if (screen === "saved") {
+    body = <SavedPage onBack={() => setScreen(null)} />;
+  } else if (screen === "managePosts" && store.isAdmin) {
+    body = <ManagePostsPage onBack={() => setScreen(null)} />;
+  } else if (screen === "calculator") {
+    body = <CalculatorPage onBack={() => setScreen(null)} />;
+  } else if (screen === "privacy") {
+    body = <PrivacyPage onBack={() => setScreen(null)} />;
+  } else if (screen === "about") {
+    body = <AboutPage onBack={() => setScreen(null)} />;
+  } else if (screen === "proof") {
+    body = <ProofPage onBack={() => setScreen(null)} />;
+  } else if (screen === "app") {
+    body = <AppPage onBack={() => setScreen(null)} />;
+  } else if (screen && SIMPLE_PAGES[screen]) {
+    const pg = SIMPLE_PAGES[screen];
+    body = <Simple title={pg.title} icon={pg.icon} onBack={() => setScreen(null)}>{pg.body}</Simple>;
+  } else {
+    if (tab === "home") body = <Home onNav={handleNav} onOpenGame={openGame} />;
+    else if (tab === "game") body = <GamesTab onOpenGame={openGame} />;
+    else if (tab === "bills") body = <BillsPage onNav={handleNav} />;
+    else if (tab === "my") body = <MyPage userId={accountDisplayId(store.profile.phone)} phone={store.profile.phone || "Not set"} onNav={handleNav}
+      unreadCount={store.notifications.filter(n => !n.read).length} isAdmin={store.isAdmin} guest={!store.authed} />;
+  }
+
+  return (
+    <Shell>
+      <div ref={scrollRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", position: "relative" }}>
+        {body}
+        {toast && (
+          <div style={{
+            position: "absolute", left: 16, right: 16, bottom: 16, background: C.forestDeep,
+            color: C.cream, padding: "12px 16px", borderRadius: 10, fontSize: 13, textAlign: "center",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.25)",
+          }}>{toast}</div>
+        )}
+      </div>
+      {!screen && !confirmingLogout && <BottomNav active={tab} onChange={setTab} />}
+      {payOrderId && (
+        <PayOrder order={store.purchases.find(x => x.id === payOrderId)} onBack={closePay} onClaim={claimPayment} />
+      )}
+    </Shell>
+  );
+}
+
+function BrandPanel() {
+  const points = [
+    "How to make money online and offline, explained simply",
+    "News, sports, airdrops and giveaways",
+    "Free Fire & Call of Duty Mobile top-ups at fixed prices",
+    "Sell unused airtime and get paid to your bank",
+  ];
+  return (
+    <div className="xc-brand">
+      <div style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: "Georgia, serif", fontSize: 26, color: C.forest }}>
+        <span style={{ width: 11, height: 11, borderRadius: "50%", background: C.clay }} />Xcoira
+      </div>
+      <div style={{ fontFamily: "Georgia, serif", fontSize: 40, lineHeight: 1.1, color: C.ink, margin: "26px 0 16px" }}>
+        Find your next<br /><span style={{ color: C.clay, fontStyle: "italic" }}>opportunity.</span>
+      </div>
+      <div style={{ fontSize: 15, lineHeight: 1.65, color: C.inkSoft, marginBottom: 26 }}>
+        Online information and opportunities, game top-ups and airtime selling, built for Nigeria.
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {points.map(t => (
+          <div key={t} style={{ display: "flex", gap: 12, alignItems: "flex-start", fontSize: 14, color: C.ink, lineHeight: 1.5 }}>
+            <span style={{ width: 22, height: 22, borderRadius: "50%", background: C.forest, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", marginTop: 1 }}>
+              <Icon name="check" size={12} color={C.cream} strokeWidth={2.4} />
+            </span>
+            {t}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Shell({ children }) {
+  return (
+    <div className="xc-stage">
+      <BrandPanel />
+      <div className="xc-app">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<Xcoira />);
+</script>
+</body>
+</html>
