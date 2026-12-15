@@ -8,7 +8,13 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Xcoira — Online Information and Opportunities</title>
-<meta name="description" content="Make money with AI, places to buy and sell, useful platforms, news, airdrops, sports, game top-ups and airtime." />
+<meta name="description" content="Plain-English guides to making money online and offline in Nigeria, buying and selling, useful platforms and avoiding scams. Also game top-ups and airtime selling." />
+<link rel="canonical" href="https://xcoira.vercel.app/" />
+<meta property="og:title" content="Xcoira: Online Information and Opportunities" />
+<meta property="og:description" content="How to make money online and offline, explained simply, with steps, examples and scam warnings." />
+<meta property="og:type" content="website" />
+<meta name="theme-color" content="#1B3A2B" />
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Xcoira","url":"https://xcoira.vercel.app/"}</script>
 <style>
   html, body { margin: 0; padding: 0; background: #EDE8DC; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -2396,6 +2402,7 @@ function ItemCard({ item, onChanged }) {
         <div style={{ fontSize: 11, color: C.inkSoft, marginTop: 6 }}>{section ? section.label + " · " : ""}{fmtWhen(item.at)}</div>
       )}
       <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+        {item.guide && <a href={"/guides/" + item.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".html"} style={smallButton}>Full page</a>}
         {item.guide && <button onClick={() => setOpen(!open)} aria-expanded={open} style={{ ...smallButton, background: C.forest, color: C.cream }}>{open ? "Close" : "Read explanation"}</button>}
         {url && <a href={url} target="_blank" rel="noopener noreferrer" style={{ ...smallButton, background: C.forest, color: C.cream }}>Open &rsaquo;</a>}
         <button onClick={toggleSave} aria-pressed={saved} style={smallButton}>{saved ? "Saved ✓" : "Save"}</button>
@@ -2448,7 +2455,9 @@ function Opportunities({ onNav }) {
           <div style={headingStyle}>Latest updates</div>
           <PostList state={{ ...recent, posts: recent.posts.slice(0, 3) }} emptyText="No posts yet. Check back soon." />
           <div style={{ textAlign: "center", margin: "4px 0 8px" }}>
-            <a href="#privacy" style={{ fontSize: 12, color: C.inkSoft }}>Privacy Policy</a>
+            {[["Guides", "/guides/"], ["About", "/about.html"], ["Contact", "/contact.html"], ["Privacy", "/privacy.html"], ["Terms", "/terms.html"], ["Disclaimer", "/disclaimer.html"]].map(([t, h]) => (
+              <a key={h} href={h} style={{ fontSize: 12, color: C.inkSoft, margin: "0 7px", display: "inline-block", padding: "4px 0" }}>{t}</a>
+            ))}
           </div>
         </React.Fragment>
       )}
